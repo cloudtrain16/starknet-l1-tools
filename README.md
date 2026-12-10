@@ -97,3 +97,8 @@ npm run typecheck
   encore exécutés par le nœud.
 
 Détails et demandes à StarkWare : `docs/api-feedback.md`.
+
+## Licence
+
+Apache 2.0, voir [`LICENSE`](LICENSE). Le nœud et le signer dont dépendent ces outils viennent de
+[starkware-libs/starknet-l1](https://github.com/starkware-libs/starknet-l1), également sous Apache 2.0.
