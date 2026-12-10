@@ -2,6 +2,8 @@
 # (it dials the producers' relays on the VPS's Tailscale address; it listens on nothing reachable).
 # The chain values must be the producers' own (deploy/.env).
 
+name: spq-miner
+
 services:
   miner:
     # Never on the VPS: `docker compose up` does nothing without --profile miner-host, and the

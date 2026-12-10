@@ -3,6 +3,9 @@
 # elsewhere (deploy/miner) and reaches the producers over Tailscale through the two relays.
 # See deploy/README.md. Every value marked :? must be set in deploy/.env (see .env.example).
 
+# Project name: volumes and networks are spq-devnet_<name> (deploy/README.md relies on it).
+name: spq-devnet
+
 x-hardened: &hardened
   restart: unless-stopped
   read_only: true
