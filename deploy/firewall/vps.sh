@@ -25,6 +25,10 @@ add() { iptables -t mangle -A "$CHAIN" "$@"; }
 #    included). Only connections a container opens are dropped: replies to connections the host
 #    opened (published ports going through docker-proxy) still pass.
 add -i spq-+ -m conntrack --ctstate NEW -m addrtype --dst-type LOCAL -j DROP
+#    Nor through the bridge's broadcast or a multicast address (UDP reaches host services that way);
+#    the containers use neither DHCP nor mDNS.
+add -i spq-+ -m addrtype --dst-type BROADCAST -j DROP
+add -i spq-+ -m addrtype --dst-type MULTICAST -j DROP
 
 # 2. cloudflared (spq-egress) may open connections to Cloudflare's tunnel ports only, and never to
 #    a private, CGNAT (tailnet) or link-local address.

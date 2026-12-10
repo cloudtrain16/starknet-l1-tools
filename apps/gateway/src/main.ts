@@ -37,6 +37,7 @@ const handler = createHandler({
   submit: { perMin: Number(env("SUBMIT_PER_MIN", "6")), burst: Number(env("SUBMIT_BURST", "3")) },
   faucet: {
     perHour: Number(env("FAUCET_PER_HOUR", "6")),
+    globalPerMin: Number(env("FAUCET_GLOBAL_PER_MIN", "30")),
     maxAmount: BigInt(env("FAUCET_MAX_AMOUNT", "1000000000")),
     maxPriority: BigInt(env("FAUCET_MAX_PRIORITY", "10")),
   },

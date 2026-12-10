@@ -41,7 +41,8 @@ sits on the `edge` network only: even a misconfigured tunnel route cannot reach 
 
 Docker networks, internal ones included, do not keep containers away from the host: the host has an address on
 every bridge. The host firewall in `deploy/firewall/` does that, and is part of the deployment, not an option:
-- no container may open a connection to the host itself (any bridge);
+- no container may open a connection to the host itself (any bridge), nor reach it through a broadcast or
+  multicast address;
 - cloudflared may only reach Cloudflare's tunnel ports (tcp 7844 and 443, udp 7844), never a private, CGNAT
   (tailnet) or link-local address;
 - the relays never open a connection;

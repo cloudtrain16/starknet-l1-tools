@@ -31,7 +31,7 @@ async function start(over: Partial<Config> = {}) {
     maxBatch: 10,
     rate: { perSec: 10, burst: 40 },
     submit: { perMin: 6, burst: 3 },
-    faucet: { perHour: 6, maxAmount: 1_000_000_000n, maxPriority: 10n },
+    faucet: { perHour: 6, globalPerMin: 30, maxAmount: 1_000_000_000n, maxPriority: 10n },
     fundedAccounts: new Set([faucetKey.address]),
     allowOrigin: "*",
     ...over,
@@ -165,5 +165,42 @@ test("regression: IPv6 clients share one budget per /64", async () => {
   assert.equal((await g.rpc(call("spq_submitTransaction", { transaction: signed(faucetKey, "1") }), a(1))).status, 200);
   for (let i = 2; i < 10; i++) assert.equal((await g.rpc(call("spq_submitTransaction", { transaction: signed(faucetKey, "1") }), a(i))).status, 429, a(i));
   assert.equal((await g.rpc(call("spq_submitTransaction", { transaction: signed(faucetKey, "1") }), "2001:db8:1:3::1")).status, 200);
+  g.close();
+});
+
+test("regression: one attacker's many /64s share a global faucet budget", async () => {
+  const g = await start({ faucet: { perHour: 6, globalPerMin: 30, maxAmount: 1_000_000_000n, maxPriority: 10n } });
+  const codes: number[] = [];
+  // 40 different /64s of one /48, each with its own per-client budget.
+  for (let i = 0; i < 40; i++) {
+    codes.push((await g.rpc(call("spq_submitTransaction", { transaction: signed(faucetKey, "1") }), `2001:db8:7:${i.toString(16)}::1`)).status);
+  }
+  assert.equal(codes.filter((c) => c === 200).length, 30);
+  assert.ok(codes.slice(30).every((c) => c === 429));
+  g.tick(60_000); // the global budget refills over a minute
+  assert.equal((await g.rpc(call("spq_submitTransaction", { transaction: signed(faucetKey, "1") }), "2001:db8:7:ff::1")).status, 200);
+  // Ordinary transactions are not counted against the faucet.
+  assert.equal((await g.rpc(call("spq_submitTransaction", { transaction: signed(userKey, "1") }), "2001:db8:8::1")).status, 200);
+  g.close();
+});
+
+test("regression: a submission the gateway cannot read is refused, not forwarded", async () => {
+  const g = await start();
+  const good = signed(faucetKey, "1");
+  const bad = [
+    { transaction: "0xzz" + good.slice(4) },     // not hex
+    { transaction: good.slice(2) },               // no 0x
+    { transaction: good + "0" },                  // odd length
+    { transaction: good.slice(0, 100) },          // truncated
+    { transaction: 42 },                          // not a string
+    { transaction: [good] },                      // array
+    { tx: good },                                 // wrong key
+    {},
+  ];
+  for (const [i, params] of bad.entries()) {
+    const r = await g.rpc(call("spq_submitTransaction", params), `198.51.100.${i + 1}`);
+    assert.equal(r.status, 400, JSON.stringify(params).slice(0, 40));
+  }
+  assert.equal(g.upstream.length, 0);
   g.close();
 });

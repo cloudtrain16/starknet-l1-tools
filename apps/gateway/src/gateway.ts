@@ -33,7 +33,8 @@ export interface Config {
   /** Submissions per client per minute (sustained) and burst. */
   submit: { perMin: number; burst: number };
   /** Faucet: transactions from funded accounts, per client per hour, and the most one may move. */
-  faucet: { perHour: number; maxAmount: bigint; maxPriority: bigint };
+  /** perHour is per client; globalPerMin bounds all clients together (one attacker may hold many /64s). */
+  faucet: { perHour: number; globalPerMin: number; maxAmount: bigint; maxPriority: bigint };
   /** Addresses of the devnet's funded accounts (their keys are public by design). */
   fundedAccounts: Set<string>;
   allowOrigin: string;
@@ -102,6 +103,7 @@ export function createHandler(
   const general = new Buckets(cfg.rate.burst, cfg.rate.perSec / 1000, now);
   const submits = new Buckets(cfg.submit.burst, cfg.submit.perMin / 60_000, now);
   const faucet = new Buckets(1, cfg.faucet.perHour / 3_600_000, now);
+  const faucetAll = new Buckets(cfg.faucet.globalPerMin, cfg.faucet.globalPerMin / 60_000, now);
 
   return async function handle(req: IncomingMessage, res: ServerResponse) {
     // cloudflared sets CF-Connecting-IP; nothing else can reach this port (internal network only).
@@ -175,7 +177,10 @@ export function createHandler(
     for (const c of submitted) {
       const tx = (c as { params?: { transaction?: unknown } }).params?.transaction;
       const sum = typeof tx === "string" ? txSummary(tx.toLowerCase()) : null;
-      if (sum && cfg.fundedAccounts.has(sum.sender)) {
+      // Refuse what cannot be read rather than forward it unchecked: the faucet rules must not
+      // depend on the node rejecting every malformed variant.
+      if (!sum) return rpcError(400, -32602, "transaction must be a canonical 0x-hex transaction");
+      if (cfg.fundedAccounts.has(sum.sender)) {
         let base: bigint;
         try {
           base = await basePrice();
@@ -184,6 +189,7 @@ export function createHandler(
         }
         const why = faucetRefusal(sum, base, cfg.faucet);
         if (why) return rpcError(403, -32006, `faucet: ${why}`);
+        if (!faucetAll.take("*")) return rpcError(429, -32005, "faucet: busy, try again in a minute");
         if (!faucet.take(client)) return rpcError(429, -32005, "faucet: one transaction per client per period");
       }
     }
