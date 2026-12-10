@@ -5,9 +5,10 @@ import { AddrLink, BlockLink, ReorgTable } from "./ui";
 import { AutoRefresh } from "./AutoRefresh";
 
 export default async function Home({ searchParams }: { searchParams: Promise<{ before?: string }> }) {
-  const { before } = await searchParams;
+  // A malformed cursor is ignored rather than passed on (the indexer would refuse it).
+  const before = (await searchParams).before?.match(/^\d{1,12}$/)?.[0];
   const [blocks, reorgs] = await Promise.all([
-    indexer<any[]>(`blocks?limit=25${before ? `&before=${Number(before)}` : ""}`),
+    indexer<any[]>(`blocks?limit=25${before ? `&before=${before}` : ""}`),
     indexer<any[]>("reorgs?limit=5"),
   ]);
   const last = blocks?.at(-1);

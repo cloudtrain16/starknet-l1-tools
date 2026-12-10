@@ -16,7 +16,7 @@ async function NetworkBanner() {
   if (!net || !tip) {
     return (
       <div className="network">
-        <span className="pill bad">node unreachable</span> <span>{node.url}</span>
+        <span className="pill bad">node unreachable</span>
       </div>
     );
   }

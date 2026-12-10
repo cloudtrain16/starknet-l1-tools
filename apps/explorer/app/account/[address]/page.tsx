@@ -13,11 +13,12 @@ export default async function AccountPage({
   searchParams: Promise<{ before?: string }>;
 }) {
   const address = (await params).address.toLowerCase();
-  const { before } = await searchParams;
+  // A malformed cursor is ignored rather than passed on (the indexer would refuse it).
+  const before = (await searchParams).before?.match(/^\d{1,12}$/)?.[0];
   if (!isHash(address)) notFound();
   const [live, idx] = await Promise.all([
     maybe(node.account(address as Hex)),
-    indexer<any>(`account/${address}?limit=50${before ? `&before=${Number(before)}` : ""}`),
+    indexer<any>(`account/${address}?limit=50${before ? `&before=${before}` : ""}`),
   ]);
   const history: any[] = idx?.history ?? [];
   const last = history.at(-1);

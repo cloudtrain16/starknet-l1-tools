@@ -1,10 +1,23 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { Buckets, clientKey } from "@zkorp/spq-client/ratelimit";
+
+// Every page renders per request and calls the node and the indexer: one client may not take more
+// than a human's share. Keyed like the gateway (IPv6 by /64), on the address Cloudflare reports.
+const RATE_PER_SEC = Number(process.env.EXPLORER_RATE_PER_SEC ?? 2);
+const pages = new Buckets(Number(process.env.EXPLORER_RATE_BURST ?? 20), RATE_PER_SEC / 1000);
 
 /**
  * A strict CSP with a fresh nonce per request: only Next's own scripts run, nothing third-party,
  * no inline script without the nonce. Every page is rendered per request already (force-dynamic).
  */
 export function proxy(request: NextRequest) {
+  const client = clientKey(request.headers.get("cf-connecting-ip") ?? "local");
+  if (!pages.take(client)) {
+    return new NextResponse("Too many requests, slow down.\n", {
+      status: 429,
+      headers: { "retry-after": "5", "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
+    });
+  }
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
   const dev = process.env.NODE_ENV === "development";
   const csp = [
