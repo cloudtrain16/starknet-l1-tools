@@ -2,11 +2,12 @@ import { createServer } from "node:http";
 import { SpqClient } from "@zkorp/spq-client";
 import { openDb } from "./db.ts";
 import { syncOnce, ChainMoved } from "./sync.ts";
-import * as q from "./queries.ts";
+import { route } from "./api.ts";
 
 const RPC_URL = process.env.SPQ_RPC_URL ?? "http://127.0.0.1:9545/v0";
 const DB_PATH = process.env.INDEXER_DB ?? "indexer.db";
 const PORT = Number(process.env.INDEXER_PORT ?? 8787);
+const HOST = process.env.INDEXER_HOST ?? "127.0.0.1";
 const START_HEIGHT = Number(process.env.START_HEIGHT ?? 0);
 const POLL_MS = Number(process.env.POLL_MS ?? 1000);
 
@@ -27,27 +28,22 @@ async function loop() {
   }
 }
 
-const limitOf = (u: URL, d = 20) => Math.min(Number(u.searchParams.get("limit") ?? d) || d, 100);
-const beforeOf = (u: URL) => (u.searchParams.has("before") ? Number(u.searchParams.get("before")) : undefined);
-
-createServer((req, res) => {
-  const url = new URL(req.url ?? "/", "http://x");
-  const [, api, route, id] = url.pathname.split("/");
-  let body: unknown;
-  if (api !== "api") body = undefined;
-  else if (route === "status") body = q.status(db);
-  else if (route === "blocks") body = q.latestBlocks(db, limitOf(url), beforeOf(url));
-  else if (route === "block" && id) body = q.block(db, id.toLowerCase());
-  else if (route === "tx" && id) body = q.transaction(db, id.toLowerCase());
-  else if (route === "account" && id) body = q.account(db, id.toLowerCase(), limitOf(url, 50), beforeOf(url));
-  else if (route === "reorgs") body = q.reorgs(db, limitOf(url));
-  else if (route === "search") body = q.search(db, url.searchParams.get("q") ?? "");
-  // null (nothing found) and an unknown route are both 404, so a client never mistakes the error body for data.
-  res.writeHead(body == null ? 404 : 200, {
+const server = createServer((req, res) => {
+  let r: { status: number; body: unknown };
+  try {
+    r = route(db, req.method ?? "GET", new URL(req.url ?? "/", "http://x"));
+  } catch {
+    r = { status: 400, body: { error: "bad request" } };
+  }
+  res.writeHead(r.status, {
     "content-type": "application/json",
     "access-control-allow-origin": "*",
+    "x-content-type-options": "nosniff",
   });
-  res.end(JSON.stringify(body ?? null));
-}).listen(PORT, () => console.log(`indexer: ${RPC_URL} -> ${DB_PATH}, API on http://127.0.0.1:${PORT}/api`));
+  res.end(JSON.stringify(r.body ?? null));
+});
+server.headersTimeout = 5_000;
+server.requestTimeout = 10_000;
+server.listen(PORT, HOST, () => console.log(`indexer: ${RPC_URL} -> ${DB_PATH}, API on http://${HOST}:${PORT}/api`));
 
 loop();
