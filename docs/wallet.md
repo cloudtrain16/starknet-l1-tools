@@ -78,6 +78,12 @@ thread) sur la machine de dev (Windows 11, x86-64). Cinq signatures par schéma,
 
 ## 5. Proposition de première version (v0.1, devnet/testnet)
 
+> **Fait (devnet seulement)** : `packages/wallet-core` et `apps/wallet`, voir le README. Écarts avec la
+> proposition ci-dessous : le coffre est dans `localStorage` (chiffré) plutôt qu'IndexedDB, un seul destinataire
+> par envoi dans l'interface (le signer en accepte 16), la phrase est dérivée par HKDF-SHA-256 avec le sel
+> `zkorp/spq/seed/v0` et l'info `<genesis_hash>/<schéma>/<index>`. Signature mesurée dans le navigateur
+> (Edge headless, worker) : environ 0,5 s entre le clic et l'acceptation par le nœud.
+
 Wallet **web** d'abord (Next.js, comme l'explorer et le wallet de démo), extension ensuite avec le même cœur.
 
 - **Cœur partagé** `packages/wallet-core` : signer amont en WASM (vendu tel quel, version épinglée au commit du
