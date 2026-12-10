@@ -11,6 +11,8 @@ const VAULT_KEY = "zkorp-wallet:vault:v1";
 const AUTO_LOCK_MS = 15 * 60_000;
 /** Reorgs are frequent on this chain: a transfer is shown as settled from this depth. */
 const SAFE_DEPTH = 6;
+// The gateway caps a faucet payment, fees included, at 10^9 (deploy/compose.yml): leave room for the fee.
+const FAUCET_AMOUNT = "900000000";
 
 const node = new SpqClient(RPC_URL);
 const fmt = (a: string | bigint) => String(a).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
@@ -132,12 +134,12 @@ function Onboard({ onDone }: { onDone: (file: VaultFile, mnemonic: string) => Pr
       </div>
       {mode === "create" ? (
         <>
-          <p>Write these 24 words down, in order. They are the only backup of your accounts, on every network.</p>
+          <p>Write these 24 words down, in order. They are the only backup of your devnet accounts. They are not a standard BIP-39 phrase: they work in this devnet wallet only.</p>
           <ol className="words">{phrase.split(" ").map((w, i) => <li key={i}>{w}</li>)}</ol>
           <label><input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} /> I have written the phrase down</label>
         </>
       ) : (
-        <label>24-word phrase<textarea rows={4} value={phrase} onChange={(e) => setPhrase(e.target.value)} spellCheck={false} autoComplete="off" /></label>
+        <label>24-word devnet phrase from this wallet. Never type a real wallet's recovery phrase here.<textarea rows={4} value={phrase} onChange={(e) => setPhrase(e.target.value)} spellCheck={false} autoComplete="off" /></label>
       )}
       <label>Password (at least 10 characters)<input type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="new-password" /></label>
       <label>Confirm<input type="password" value={pw2} onChange={(e) => setPw2(e.target.value)} autoComplete="new-password" /></label>
@@ -225,11 +227,11 @@ function Account({ net, address, signer }: { net: NetworkInfo; address: Hex; sig
       const fa = await node.account(from);
       const signed = await signer.call<{ hash: Hex; raw: Hex }>({
         op: "faucet", network: net.network_id, index, scheme: net.scheme,
-        request: { nonce: fa.nonce, price: String(BigInt(t.next_base_price) * 2n + 1n), priority: "1", transfers: [{ recipient: address, amount: "1000000000" }] },
+        request: { nonce: fa.nonce, price: String(BigInt(t.next_base_price) * 2n), priority: "1", transfers: [{ recipient: address, amount: FAUCET_AMOUNT }] },
       });
       await node.submitTransaction(signed.raw);
-      setSent((l) => [{ hash: signed.hash, to: address, amount: "1000000000", status: "pool" }, ...l]);
-      setFaucetMsg("1,000,000,000 requested from the devnet faucet");
+      setSent((l) => [{ hash: signed.hash, to: address, amount: FAUCET_AMOUNT, status: "pool" }, ...l]);
+      setFaucetMsg(`${fmt(FAUCET_AMOUNT)} requested from the devnet faucet`);
     } catch (e) {
       setFaucetMsg(e instanceof RpcError ? `refused: ${e.codeName ?? e.message}` : String(e));
     }

@@ -1,12 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { newMnemonic, checkMnemonic, deriveSeed, SEED_BYTES } from "./derive.ts";
+import { newMnemonic, checkMnemonic, deriveSeed, encode, SEED_BYTES, REAL_PHRASE_REFUSED } from "./derive.ts";
+import { generateMnemonic, validateMnemonic } from "@scure/bip39";
+import { wordlist } from "@scure/bip39/wordlists/english.js";
 import { sealVault, openVault, WrongPassword } from "./vault.ts";
 import { initSignerSync, WalletKey, signTransfer, decodeTransaction } from "./signer.ts";
 
-// BIP-39 test vector: entropy 0x00…00 (32 bytes).
-const PHRASE = "abandon ".repeat(23) + "art";
+// The devnet phrase of entropy 0x01…01 (32 bytes). (Zero entropy happens to share its checksum word with
+// standard BIP-39, the 1-in-256 case: that phrase is refused like any standard one.)
+const PHRASE = encode(new Uint8Array(32).fill(1));
 const NET1 = { genesisHash: "0x" + "11".repeat(32), scheme: "SLH-BLAKE2s-128s", index: 0 };
 
 initSignerSync({ module: readFileSync(new URL("../signer/demo_wallet_signer_bg.wasm", import.meta.url)) });
@@ -16,6 +19,7 @@ test("phrases: 24 words, checksum checked, normalised", () => {
   assert.equal(phrase.split(" ").length, 24);
   assert.equal(checkMnemonic(`  ${phrase.toUpperCase()}  `), phrase);
   assert.match(String(checkMnemonic("abandon ".repeat(24).trim())), /checksum/);
+  assert.equal(validateMnemonic(phrase, wordlist), false); // never also a real-wallet phrase
   assert.match(String(checkMnemonic("abandon abandon")), /24 words/);
 });
 
@@ -26,8 +30,8 @@ test("derivation is deterministic and pinned", async () => {
   // Pinned: a change here moves every user's address.
   assert.equal(
     seed,
-    // Checked against node:crypto hkdfSync(sha256, 32 zero bytes, salt, info, 48).
-    "0x638d6bedb41990f93f70a0a4ddd603a2bce64c937fb8bec3c128ab04fc938d0516b96d1b37e62acbc65bea62a902e742",
+    // Checked against node:crypto hkdfSync(sha256, 32 bytes of 0x01, salt, info, 48).
+    "0x31cb52570dec39d651b56fae468af945650e0fc776c9f03390b2b60eab10506b9b62985c45ac528b8c1c7c638d152b48",
   );
 });
 
@@ -55,7 +59,7 @@ test("the seed gives a signer key whose address is stable", async () => {
 
 test("vault: round trip, wrong password, tampering, weak password", async () => {
   const file = await sealVault(PHRASE, "correct horse battery", 1_000);
-  assert.ok(!JSON.stringify(file).includes("abandon"));
+  assert.ok(!JSON.stringify(file).includes(PHRASE.split(" ")[0]));
   assert.equal(await openVault(file, "correct horse battery"), PHRASE);
   await assert.rejects(openVault(file, "correct horse batterz"), WrongPassword);
   const flipped = file.ciphertext.slice(0, -1) + (file.ciphertext.endsWith("0") ? "1" : "0");
@@ -69,4 +73,16 @@ test("vault: round trip, wrong password, tampering, weak password", async () => 
 test("vault uses 600k iterations by default", async () => {
   const file = await sealVault("x", "correct horse battery");
   assert.equal(file.iterations, 600_000);
+});
+
+test("regression: a real wallet's BIP-39 phrase is refused, a devnet phrase opens no real wallet", () => {
+  for (let i = 0; i < 20; i++) {
+    const real = generateMnemonic(wordlist, 256);
+    const r = checkMnemonic(real);
+    assert.ok(r instanceof Error && r.message === REAL_PHRASE_REFUSED, real);
+  }
+  assert.equal((checkMnemonic("abandon ".repeat(23) + "art") as Error).message, REAL_PHRASE_REFUSED);
+  assert.equal(validateMnemonic(PHRASE, wordlist), false);
+  assert.equal(checkMnemonic(PHRASE), PHRASE);
+  for (let i = 0; i < 50; i++) assert.equal(validateMnemonic(newMnemonic(), wordlist), false);
 });

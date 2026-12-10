@@ -10,8 +10,11 @@
     "./signer": "./src/signer.ts",
     "./signer.wasm": "./signer/demo_wallet_signer_bg.wasm"
   },
-  "scripts": { "test": "node --test \"src/**/*.test.ts\"" },
+  "scripts": {
+    "test": "node --test \"src/**/*.test.ts\""
+  },
   "dependencies": {
+    "@noble/hashes": "2.4.0",
     "@scure/bip39": "2.4.0",
     "@zkorp/spq-client": "*"
   }
