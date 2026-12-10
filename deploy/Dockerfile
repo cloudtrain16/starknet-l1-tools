@@ -16,14 +16,14 @@ COPY apps/wallet/package.json apps/wallet/
 
 # Everything, for the two Next.js builds.
 FROM src AS build
-RUN npm ci --no-audit --no-fund
+RUN npm ci --ignore-scripts --no-audit --no-fund
 COPY packages packages
 COPY apps apps
 COPY deploy/wallet deploy/wallet
 
 # Production dependencies of the two plain Node services only (no Next.js).
 FROM src AS services
-RUN npm ci --omit=dev --no-audit --no-fund -w apps/gateway -w apps/indexer
+RUN npm ci --ignore-scripts --omit=dev --no-audit --no-fund -w apps/gateway -w apps/indexer
 COPY packages packages
 COPY apps/gateway apps/gateway
 COPY apps/indexer apps/indexer

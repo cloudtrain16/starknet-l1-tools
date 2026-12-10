@@ -4,6 +4,11 @@
 
 services:
   miner:
+    # Never on the VPS: `docker compose up` does nothing without --profile miner-host, and the
+    # MINER_HOST guard must be set (deploy/miner/.env on the miner's host only).
+    profiles: [miner-host]
+    labels: { spq.miner-host: "${MINER_HOST:?set MINER_HOST in deploy/miner/.env, on the miner's host only}" }
+    networks: [miner]
     image: ${SPQ_NODE_IMAGE:?ghcr.io/z-korp/spq-node@sha256:...}
     entrypoint: ["/usr/local/bin/spq-devnet"]
     command: [miner, --peer, "${VPS_TAILSCALE_IP:?}:9000", --peer, "${VPS_TAILSCALE_IP:?}:9001",
@@ -23,6 +28,11 @@ services:
     logging:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }
+
+# A fixed bridge name: the miner host's firewall (deploy/firewall/miner-host.sh) lets this bridge
+# reach the producers' relays only, not the host, its LAN or the rest of the tailnet.
+networks:
+  miner: { driver_opts: { com.docker.network.bridge.name: spq-miner } }
 
 volumes:
   miner:

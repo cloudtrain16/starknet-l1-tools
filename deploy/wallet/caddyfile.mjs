@@ -37,27 +37,37 @@ const csp = [
   "frame-ancestors 'none'",
 ].join("; ");
 
+// The same headers on every answer, errors included (handle_errors does not run the site's own).
 process.stdout.write(`{
-\tadmin off
-\tpersist_config off
-\tauto_https off
+	admin off
+	persist_config off
+	auto_https off
+}
+
+(security_headers) {
+	header {
+		defer
+		Content-Security-Policy "${csp}"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		X-Frame-Options DENY
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+		Strict-Transport-Security "max-age=31536000"
+		Cross-Origin-Opener-Policy same-origin
+		-Server
+	}
 }
 
 :8080 {
-\troot * /srv
-\tfile_server
-\ttry_files {path} {path}.html {path}/index.html
-\theader {
-\t\tContent-Security-Policy "${csp}"
-\t\tX-Content-Type-Options nosniff
-\t\tReferrer-Policy no-referrer
-\t\tX-Frame-Options DENY
-\t\tPermissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
-\t\tStrict-Transport-Security "max-age=31536000"
-\t\tCross-Origin-Opener-Policy same-origin
-\t\t-Server
-\t}
-\t@wasm path *.wasm
-\theader @wasm Content-Type application/wasm
+	import security_headers
+	root * /srv
+	try_files {path} {path}.html {path}/index.html
+	file_server
+	@wasm path *.wasm
+	header @wasm Content-Type application/wasm
+	handle_errors {
+		import security_headers
+		respond "{err.status_code} {err.status_text}" {err.status_code}
+	}
 }
 `);

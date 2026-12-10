@@ -39,6 +39,17 @@ the `Images` workflow (`.github/workflows/images.yml`) on ghcr.io, pinned by dig
 No container publishes a port on `0.0.0.0`. cloudflared is the only container with Internet egress, and it
 sits on the `edge` network only: even a misconfigured tunnel route cannot reach a node or the indexer.
 
+Docker networks, internal ones included, do not keep containers away from the host: the host has an address on
+every bridge. The host firewall in `deploy/firewall/` does that, and is part of the deployment, not an option:
+- no container may open a connection to the host itself (any bridge);
+- cloudflared may only reach Cloudflare's tunnel ports (tcp 7844 and 443, udp 7844), never a private, CGNAT
+  (tailnet) or link-local address;
+- the relays never open a connection;
+- the relays' ports only accept traffic that came in on `tailscale0`.
+
+It was tested on a Docker host: before it, every container reached a service bound on the host's `0.0.0.0`;
+after it, none did, and the chain, the explorer and the wallet worked as before.
+
 ## One-time setup
 
 1. **Images.** Run the `Images` workflow (Actions → Images → Run workflow) on `main`. Its summary lists one
@@ -51,30 +62,45 @@ sits on the `edge` network only: even a misconfigured tunnel route cannot reach 
    `l1-rpc.zkorp.xyz` → `http://gateway:8080`. One-level names keep Cloudflare's free certificate
    (`*.zkorp.xyz`); `wallet.l1.zkorp.xyz` would need an advanced certificate. This tunnel is separate from
    any other on the machine; it does not touch them.
-3. **Cloudflare rules (recommended):** a rate-limiting rule on `l1-rpc.zkorp.xyz` (e.g. 120 requests/min per
-   IP), "Block" for request bodies over 64 KB, and Bot Fight Mode. The gateway enforces its own limits too.
-4. **On the VPS**, as the dedicated `spq` account:
+3. **Cloudflare rules:** rate limiting on all three names, not only the RPC: e.g. 60 requests/min per IP on
+   `l1.zkorp.xyz` (every explorer page renders on request), 120 on `l1-rpc.zkorp.xyz`; block request bodies
+   over 64 KB; Bot Fight Mode. The gateway and the explorer enforce their own per-IP limits too (IPv6 per /64).
+4. **A dedicated account.** The stack runs as its own Unix account, `spq`, the only member of the `docker`
+   group (membership of `docker` is root on the host). No other workload, agent or service runs as `spq`, and
+   `spq` holds no key to any other machine.
+5. **On the VPS**, as `spq`:
    ```bash
    git clone https://github.com/z-korp/starknet-l1-tools && cd starknet-l1-tools
+   git checkout <reviewed tag>          # deploy a tag that was reviewed, not whatever main holds
    install -d -m 700 ~/.config/spq-devnet
-   (umask 077; printf 'TUNNEL_TOKEN=%s\n' '<token>' > ~/.config/spq-devnet/tunnel.env)
-   cp deploy/.env.example deploy/.env   # then fill in the image digests
+   (umask 022; printf '%s' '<token>' > ~/.config/spq-devnet/tunnel_token)
+   cp deploy/.env.example deploy/.env   # then fill in the image digests and TAILSCALE_IP
    ```
-5. **Tailscale:** the miner's host must reach `$TAILSCALE_IP:9000-9001/tcp`. Check the tailnet ACL allows it
-   (and only from the miner's host), and on the VPS: `ufw allow in on tailscale0 to any port 9000:9001
-   proto tcp` (Docker's published ports normally bypass ufw's INPUT chain, but be explicit).
-6. **On the miner's host**: copy `deploy/miner/` and fill `deploy/miner/.env` from
-   `.env.example`, with the same chain values.
+   **Tunnel token.** The token is a file, mounted into cloudflared as a secret and read with `--token-file`:
+   never an environment variable, which `docker inspect` and `/proc` would show. cloudflared runs as uid 65532
+   and the file keeps its host mode inside the container, so the file is world-readable (644) inside a
+   directory only `spq` can enter (700): no other account can reach it.
+6. **Host firewall** (root): install `deploy/firewall/vps.sh` as `/usr/local/sbin/spq-firewall.sh` and
+   `deploy/firewall/spq-firewall.service` in `/etc/systemd/system/`, set `TAILSCALE_IP` in the unit, then
+   `systemctl enable --now spq-firewall`. Check with `iptables -t mangle -S SPQ-GUARD`.
+7. **Tailscale:** the tailnet ACL lets the miner's host, and only it, reach `$TAILSCALE_IP:9000-9001/tcp`.
+   No other rule from the VPS's tag towards the miner's host.
+8. **On the miner's host**: copy `deploy/miner/` and fill `deploy/miner/.env` from `.env.example`, with the
+   same chain values, and install `deploy/firewall/miner-host.sh` the same way (with `VPS_TAILSCALE_IP`): the
+   miner's bridge may then reach the relays and nothing else (not the host, its LAN or the rest of the
+   tailnet). Running the miner in a small dedicated VM is simpler still.
 
 ## Deploy
 
 ```bash
-cd ~/starknet-l1-tools && git pull --ff-only
+cd ~/starknet-l1-tools && git fetch --tags && git checkout <reviewed tag>
 docker compose -f deploy/compose.yml --env-file deploy/.env pull
 docker compose -f deploy/compose.yml --env-file deploy/.env up -d
 docker compose -f deploy/compose.yml --env-file deploy/.env ps
 ```
-On the miner's host: `docker compose -f deploy/miner/compose.yml --env-file deploy/miner/.env up -d`.
+On the miner's host: `docker compose -f deploy/miner/compose.yml --env-file deploy/miner/.env --profile miner-host up -d`.
+Without `--profile miner-host` and `MINER_HOST` set, that file starts nothing: the miner cannot be started on
+the VPS by mistake.
 
 Check: `https://l1-rpc.zkorp.xyz/health` answers `{"status":"ok"}`, the explorer shows a growing height, and
 `docker compose ... logs --tail 5 producer-0` shows `new tip` lines. The gateway takes about a minute and a
@@ -99,7 +125,7 @@ docker compose -f deploy/compose.yml --env-file deploy/.env down
 docker volume rm spq-devnet_producer-0 spq-devnet_producer-1 spq-devnet_api spq-devnet_indexer
 docker compose -f deploy/compose.yml --env-file deploy/.env up -d
 ```
-and on the miner's host `docker compose -f deploy/miner/compose.yml --env-file deploy/miner/.env down -v && ... up -d`.
+and on the miner's host `docker compose -f deploy/miner/compose.yml --env-file deploy/miner/.env --profile miner-host down -v`, then `up -d`.
 Changing `SPQ_NETWORK`, `SPQ_BLOCK_INTERVAL_SECS` or `SPQ_DIFFICULTY` also needs a reset, on both machines.
 
 ## The miner
