@@ -13,7 +13,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      # The build writes next-env.d.ts, which the explorer's typecheck needs.
+      # The builds write next-env.d.ts, which the Next.js apps' typecheck needs.
       - run: npm run build -w apps/explorer
+      - run: npm run build -w apps/wallet
       - run: npm run typecheck
       - run: npm test

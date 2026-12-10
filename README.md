@@ -7,6 +7,8 @@ client TypeScript, et la préparation d'un wallet.
 |---|---|
 | `packages/client` | Client TypeScript typé des six méthodes JSON-RPC du nœud (`spq_*`), batches, erreurs nommées, et le barème de gas du nœud (`txGas`, `feeSplit`). Sans dépendance. |
 | `apps/indexer` | Suit la chaîne depuis le tip, gère les reorgs (blocs orphelins conservés et marqués), stocke blocs, transactions, transferts, soldes et reorgs dans SQLite (`node:sqlite`), et sert une API HTTP (`/api/...`). |
+| `packages/wallet-core` | Cœur du wallet : phrase de 24 mots → graine 48 o par réseau (HKDF, genèse incluse), coffre chiffré (AES-256-GCM, PBKDF2 600 000), signer amont en WASM épinglé (`signer/SOURCE.md`). |
+| `apps/wallet` | Wallet web v0.1, **devnet seulement** : créer/importer, verrouiller, solde, historique (indexeur), envoi avec aperçu des frais, suivi jusqu'à 6 blocs de profondeur, faucet devnet. |
 | `apps/explorer` | Explorer Next.js : derniers blocs, bloc, transaction, compte avec historique, recherche hauteur/hash/adresse, bandeau réseau, reorgs vus. |
 | `devnet/Dockerfile` | Image du devnet amont (`scripts/devnet.sh` tel quel, API exposée sur `0.0.0.0:9545`). |
 | `docs/rpc-notes.md` | Réponses réelles de chaque méthode RPC, relevées sur un devnet. |
@@ -59,7 +61,18 @@ client TypeScript, et la préparation d'un wallet.
    `SPQ_RPC_URL` et `INDEXER_URL` (défaut `http://127.0.0.1:8787`) sont lus côté serveur : le navigateur
    n'appelle ni le nœud ni l'indexeur.
 
-4. **Arrêt** : `docker rm -f spq-devnet`, puis Ctrl-C sur l'indexeur et l'explorer.
+4. **Wallet** (devnet seulement, site statique, le navigateur parle directement au nœud et à l'indexeur) :
+
+   ```bash
+   npm run dev -w apps/wallet   # http://localhost:3001
+   ```
+
+   `NEXT_PUBLIC_SPQ_RPC_URL`, `NEXT_PUBLIC_INDEXER_URL`, `NEXT_PUBLIC_EXPLORER_URL` (défauts locaux),
+   `NEXT_PUBLIC_FAUCET_INDEX` (défaut : le dernier compte financé ; lancer le devnet avec
+   `-e WALLET_ACCOUNTS=244` pour que la charge du devnet n'y touche pas). `npm run build -w apps/wallet` produit
+   `apps/wallet/out/`, à servir à la racine d'un domaine.
+
+5. **Arrêt** : `docker rm -f spq-devnet`, puis Ctrl-C sur l'indexeur, l'explorer et le wallet.
 
 ### Voir des reorgs
 
@@ -79,6 +92,13 @@ docker exec -u 0 spq-devnet sh -c 'apt-get -qq update && apt-get -qq install -y 
 |---|---|
 | ![Derniers blocs](docs/screenshots/home.png) | ![Bloc orphelin](docs/screenshots/block-orphaned.png) |
 | ![Transaction déplacée par un reorg](docs/screenshots/tx.png) | ![Compte](docs/screenshots/account.png) |
+
+## Wallet
+
+| | |
+|---|---|
+| ![Création](docs/screenshots/wallet-1-create.png) | ![Aperçu des frais](docs/screenshots/wallet-3-preview.png) |
+| ![Envoi confirmé et historique](docs/screenshots/wallet-4-confirmed.png) | ![Verrouillé](docs/screenshots/wallet-5-locked.png) |
 
 ## Tests
 
