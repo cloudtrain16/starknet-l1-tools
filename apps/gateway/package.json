@@ -1,0 +1,16 @@
+{
+  "name": "@zkorp/spq-gateway",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "Public entry to a Starknet L1 devnet: filters and rate-limits JSON-RPC calls to the node and read-only indexer routes.",
+  "type": "module",
+  "scripts": {
+    "start": "node src/main.ts",
+    "test": "node --test \"src/**/*.test.ts\""
+  },
+  "dependencies": {
+    "@zkorp/spq-client": "*",
+    "@zkorp/spq-wallet-core": "*"
+  }
+}
