@@ -57,25 +57,53 @@ export function transaction(db: DatabaseSync, hash: string) {
 }
 
 /** An account's last stored state and its history on the canonical chain, newest first. */
+/**
+ * An account's last stored state and its history on the canonical chain, newest first. Each side
+ * walks its (address, height) index from the cursor down and stops after one page, so the cost is
+ * bounded by the page, not by the account's history.
+ */
 export function account(db: DatabaseSync, address: string, limit: number, beforeHeight?: number) {
   const state = db.prepare("SELECT * FROM accounts WHERE address = ?").get(address) ?? null;
-  const history = db
+  const before = beforeHeight ?? Number.MAX_SAFE_INTEGER;
+  const sent = db
     .prepare(
-      `SELECT * FROM (
-         SELECT t.hash, b.height, b.timestamp, t.position, 'sent' AS direction, t.sender AS counterparty,
-           t.total_amount AS amount, t.fee_burned, t.fee_priority,
-           (SELECT COUNT(*) FROM transfers x WHERE x.tx_hash = t.hash AND x.block_hash = t.block_hash) AS transfer_count
-         FROM txs t JOIN blocks b ON b.hash = t.block_hash WHERE b.canonical = 1 AND t.sender = ?1
-         UNION ALL
-         SELECT t.hash, b.height, b.timestamp, t.position, 'received', t.sender, group_concat(x.amount), NULL, NULL, COUNT(*)
-         FROM transfers x JOIN txs t ON t.hash = x.tx_hash AND t.block_hash = x.block_hash
-           JOIN blocks b ON b.hash = x.block_hash
-         WHERE b.canonical = 1 AND x.recipient = ?1 AND t.sender != ?1 GROUP BY t.hash, b.hash
-       ) WHERE height < ?2 ORDER BY height DESC, position DESC LIMIT ?3`,
+      `SELECT t.hash, t.height, b.timestamp, t.position, 'sent' AS direction, t.sender AS counterparty,
+         t.total_amount AS amount, t.fee_burned, t.fee_priority,
+         (SELECT COUNT(*) FROM transfers x WHERE x.tx_hash = t.hash AND x.block_hash = t.block_hash) AS transfer_count
+       FROM txs t JOIN blocks b ON b.hash = t.block_hash
+       WHERE t.sender = ?1 AND t.height < ?2 AND b.canonical = 1
+       ORDER BY t.height DESC, t.position DESC LIMIT ?3`,
     )
-    .all(address, beforeHeight ?? Number.MAX_SAFE_INTEGER, limit)
-    // Amounts are u128: summed here, not in SQLite's 64-bit integers.
-    .map((r) => ({ ...r, amount: String((r.amount as string).split(",").reduce((s, a) => s + BigInt(a), 0n)) }));
+    .all(address, before, limit);
+  // A transaction has at most 16 transfers: limit x 16 rows always hold `limit` transactions.
+  const rows = db
+    .prepare(
+      `SELECT x.tx_hash, x.block_hash, x.height, x.amount FROM transfers x JOIN blocks b ON b.hash = x.block_hash
+       WHERE x.recipient = ?1 AND x.height < ?2 AND b.canonical = 1
+       ORDER BY x.height DESC LIMIT ?3`,
+    )
+    .all(address, before, limit * 16) as { tx_hash: string; block_hash: string; height: number; amount: string }[];
+  const groups = new Map<string, { tx_hash: string; block_hash: string; height: number; amounts: string[] }>();
+  for (const r of rows) {
+    const key = r.tx_hash + r.block_hash;
+    if (!groups.has(key)) groups.set(key, { ...r, amounts: [] });
+    groups.get(key)!.amounts.push(r.amount);
+  }
+  const txOf = db.prepare(
+    "SELECT t.sender, t.position, b.timestamp FROM txs t JOIN blocks b ON b.hash = t.block_hash WHERE t.hash = ? AND t.block_hash = ?",
+  );
+  const received = [...groups.values()].flatMap((g) => {
+    const t = txOf.get(g.tx_hash, g.block_hash) as { sender: string; position: number; timestamp: number };
+    if (t.sender === address) return []; // listed as sent
+    return [{
+      hash: g.tx_hash, height: g.height, timestamp: t.timestamp, position: t.position, direction: "received",
+      counterparty: t.sender, amount: String(g.amounts.reduce((s, a) => s + BigInt(a), 0n)), // u128: not in SQLite
+      fee_burned: null, fee_priority: null, transfer_count: g.amounts.length,
+    }];
+  });
+  const history = [...sent, ...received]
+    .sort((a, b) => (b.height as number) - (a.height as number) || (b.position as number) - (a.position as number))
+    .slice(0, limit);
   const rewards = db
     .prepare("SELECT COUNT(*) AS blocks, MAX(height) AS last_height FROM blocks WHERE canonical = 1 AND reward_address = ?")
     .get(address);

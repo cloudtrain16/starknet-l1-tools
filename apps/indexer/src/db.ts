@@ -38,9 +38,9 @@ CREATE TABLE IF NOT EXISTS txs (
   min_gas INTEGER NOT NULL,
   fee_burned TEXT,
   fee_priority TEXT,
+  height INTEGER,
   PRIMARY KEY (hash, block_hash)
 );
-CREATE INDEX IF NOT EXISTS txs_sender ON txs(sender);
 
 CREATE TABLE IF NOT EXISTS transfers (
   tx_hash TEXT NOT NULL,
@@ -48,9 +48,9 @@ CREATE TABLE IF NOT EXISTS transfers (
   idx INTEGER NOT NULL,
   recipient TEXT NOT NULL,
   amount TEXT NOT NULL,
+  height INTEGER,
   PRIMARY KEY (tx_hash, block_hash, idx)
 );
-CREATE INDEX IF NOT EXISTS transfers_recipient ON transfers(recipient);
 
 CREATE TABLE IF NOT EXISTS accounts (
   address TEXT PRIMARY KEY,
@@ -78,6 +78,17 @@ export function openDb(path: string): DatabaseSync {
   const db = new DatabaseSync(path);
   db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
   db.exec(SCHEMA);
+  // Databases from before the height columns: add and fill them once.
+  for (const table of ["txs", "transfers"]) {
+    const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+    if (!cols.includes("height")) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN height INTEGER;
+        UPDATE ${table} SET height = (SELECT height FROM blocks WHERE blocks.hash = ${table}.block_hash);`);
+    }
+  }
+  db.exec(`DROP INDEX IF EXISTS txs_sender; DROP INDEX IF EXISTS transfers_recipient;
+    CREATE INDEX IF NOT EXISTS txs_sender_height ON txs(sender, height, position);
+    CREATE INDEX IF NOT EXISTS transfers_recipient_height ON transfers(recipient, height);`);
   return db;
 }
 

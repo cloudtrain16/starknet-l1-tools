@@ -98,9 +98,9 @@ function storeBlock(db: DatabaseSync, block: Block) {
   );
   const insertTx = db.prepare(
     `INSERT INTO txs (hash, block_hash, position, sender, nonce, price, priority, definition, total_amount, gas, min_gas,
-       fee_burned, fee_priority) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       fee_burned, fee_priority, height) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
-  const insertTransfer = db.prepare("INSERT INTO transfers (tx_hash, block_hash, idx, recipient, amount) VALUES (?, ?, ?, ?, ?)");
+  const insertTransfer = db.prepare("INSERT INTO transfers (tx_hash, block_hash, idx, recipient, amount, height) VALUES (?, ?, ?, ?, ?, ?)");
   txs.forEach((t, position) => {
     const gas = gases?.[position] ?? null;
     const fees = gas === null ? null : feeSplit(gas, t.price, t.priority, block.base_price);
@@ -109,9 +109,9 @@ function storeBlock(db: DatabaseSync, block: Block) {
     const total = t.transfers.reduce((s, x) => s + BigInt(x.amount), 0n);
     insertTx.run(
       t.hash, block.hash, position, t.sender, t.nonce, t.price, t.priority, t.definition, total.toString(), gas,
-      txGas(t), fees?.burned.toString() ?? null, fees?.priority.toString() ?? null,
+      txGas(t), fees?.burned.toString() ?? null, fees?.priority.toString() ?? null, block.height,
     );
-    t.transfers.forEach((x, idx) => insertTransfer.run(t.hash, block.hash, idx, x.recipient, x.amount));
+    t.transfers.forEach((x, idx) => insertTransfer.run(t.hash, block.hash, idx, x.recipient, x.amount, block.height));
   });
   if (block.transactions && priorityTotal !== null) {
     db.prepare("UPDATE blocks SET priority_fees = ? WHERE hash = ?").run(String(priorityTotal), block.hash);
