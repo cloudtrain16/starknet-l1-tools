@@ -13,7 +13,6 @@ client TypeScript, et la préparation d'un wallet.
 | `devnet/Dockerfile` | Image du devnet amont (`scripts/devnet.sh` tel quel, API exposée sur `0.0.0.0:9545`). |
 | `docs/rpc-notes.md` | Réponses réelles de chaque méthode RPC, relevées sur un devnet. |
 | `docs/wallet.md` | Ce qu'il faut pour un wallet utilisateur zKorp, avec mesures du signer amont. |
-| `docs/api-feedback.md` | Les manques de l'API, en anglais, prêts pour le forum. |
 
 ## Prérequis
 
@@ -115,8 +114,6 @@ npm run typecheck
 - Pas exposés par l'API, donc affichés comme tels : sceau AuxPoW Bitcoin, travail, hauteur prouvée, signatures.
 - Transferts retardés, alertes de watchtower et règles de compte : emplacement prévu sur la page compte, pas
   encore exécutés par le nœud.
-
-Détails et demandes à StarkWare : `docs/api-feedback.md`.
 
 ## Licence
 

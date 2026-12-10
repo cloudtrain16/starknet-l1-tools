@@ -48,7 +48,7 @@ thread) sur la machine de dev (Windows 11, x86-64). Cinq signatures par schéma,
   phrase de 24 mots = 32 o d'entropie, étirée en 48 o par HKDF-SHA-256 avec un sel qui nomme le schéma
   (`zkorp/spq/slh-128s/v0`). Un index de compte dans le sel donne plusieurs comptes par phrase. À faire valider
   par StarkWare : aucun schéma de dérivation n'est défini en amont, et un autre wallet ne retrouvera pas les
-  comptes tant qu'il n'y a pas de standard (voir `api-feedback.md`).
+  comptes tant qu'il n'y a pas de standard.
 - **Stockage au repos.** Graine chiffrée (AES-GCM, clé dérivée du mot de passe par PBKDF2 ≥ 600 000 itérations
   ou Argon2id en WASM) dans IndexedDB ; jamais en clair dans `localStorage`. Graine en mémoire seulement dans le
   worker de signature, effacée au verrouillage (le signer amont dépend déjà de `zeroize`).
