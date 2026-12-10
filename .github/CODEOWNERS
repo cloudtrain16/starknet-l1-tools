@@ -1,0 +1,4 @@
+# Changes to deployment and CI need a review from these owners (branch protection on main).
+/deploy/ @Cheelax
+/.github/ @Cheelax
+/apps/gateway/ @Cheelax
