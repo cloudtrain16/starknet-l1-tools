@@ -81,7 +81,7 @@ export function Wallet() {
           <span className="network">
             {net ? <>network <b>{net.network_id}</b> · {net.scheme} · genesis <span className="mono">{short(net.genesis_hash)}</span></> : netError ?? "connecting…"}
           </span>
-          {address && <button className="secondary" onClick={lock}>Verrouiller</button>}
+          {address && <button className="secondary" onClick={lock}>Lock</button>}
         </div>
       </header>
       <main>
