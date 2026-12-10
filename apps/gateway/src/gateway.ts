@@ -197,7 +197,9 @@ export function createHandler(
       const r = await fetchImpl(cfg.nodeUrl, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body,
+        // Forward what was checked, not the raw bytes: a duplicate JSON key the node might read
+        // differently from the gateway cannot slip past the faucet checks (M8).
+        body: JSON.stringify(parsed),
         signal: AbortSignal.timeout(15_000),
       });
       return send(r.status, await r.text());

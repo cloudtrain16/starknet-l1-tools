@@ -204,3 +204,16 @@ test("regression: a submission the gateway cannot read is refused, not forwarded
   assert.equal(g.upstream.length, 0);
   g.close();
 });
+
+test("regression: a duplicate JSON key reaches the node only as the value the gateway checked", async () => {
+  const g = await start();
+  const checked = signed(userKey, "1");
+  const hidden = signed(faucetKey, "1", "13689628737"); // would be refused as a faucet payment
+  // The gateway's JSON.parse keeps the last "transaction"; a parser keeping the first would see the drain.
+  const raw = `{"jsonrpc":"2.0","id":1,"method":"spq_submitTransaction","params":{"transaction":"${hidden}","transaction":"${checked}"}}`;
+  assert.equal((await g.rpc(raw, "203.0.113.77")).status, 200);
+  const sent = g.upstream.at(-1)!.body;
+  assert.ok(!sent.includes(hidden.slice(2, 200)), "the unchecked duplicate was forwarded");
+  assert.deepEqual(JSON.parse(sent), { jsonrpc: "2.0", id: 1, method: "spq_submitTransaction", params: { transaction: checked } });
+  g.close();
+});
