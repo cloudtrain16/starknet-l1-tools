@@ -1,0 +1,18 @@
+{
+  "name": "@zkorp/spq-wallet-core",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "Starknet L1 wallet core: key derivation, encrypted vault, and the upstream signer in WebAssembly. Devnet only.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./signer": "./src/signer.ts",
+    "./signer.wasm": "./signer/demo_wallet_signer_bg.wasm"
+  },
+  "scripts": { "test": "node --test \"src/**/*.test.ts\"" },
+  "dependencies": {
+    "@scure/bip39": "2.4.0",
+    "@zkorp/spq-client": "*"
+  }
+}
