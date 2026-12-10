@@ -1,0 +1,21 @@
+name: Wallet and explorer receipt checks
+on:
+  push:
+    branches: [verify/transfer-receipts]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # The builds write next-env.d.ts, which the Next.js apps' typecheck needs.
+      - run: npm run build -w apps/explorer
+      - run: npm run build -w apps/wallet
+      - run: npm run typecheck
+      - run: npm test
