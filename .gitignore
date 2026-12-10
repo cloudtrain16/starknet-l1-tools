@@ -4,5 +4,6 @@ node_modules/
 *.db-*
 next-env.d.ts
 *.tsbuildinfo
-public/signer.wasm
+apps/wallet/public/signer.wasm
 out/
+apps/*/AGENTS.md
