@@ -61,6 +61,25 @@ client TypeScript, et la préparation d'un wallet.
 
 4. **Arrêt** : `docker rm -f spq-devnet`, puis Ctrl-C sur l'indexeur et l'explorer.
 
+### Voir des reorgs
+
+Sur localhost la propagation est quasi instantanée : un sceau concurrent arrive périmé et les reorgs sont rares
+(aucun en 50 blocs avec 2 mineurs). Avec 400 ms de latence entre les processus du devnet, ils deviennent
+fréquents (3 en 30 blocs) et durent assez longtemps pour que l'indexeur (`POLL_MS=200`) les voie :
+
+```bash
+docker run -d --name spq-devnet --cap-add NET_ADMIN -p 9545:9545 \
+  -e MINERS=3 -e BLOCK_INTERVAL_SECS=3 -e DIFFICULTY=8000000 -e WALLET_ACCOUNTS=244 spq-devnet-local 3
+docker exec -u 0 spq-devnet sh -c 'apt-get -qq update && apt-get -qq install -y iproute2 && tc qdisc add dev lo root netem delay 400ms'
+```
+
+## Captures
+
+| | |
+|---|---|
+| ![Derniers blocs](docs/screenshots/home.png) | ![Bloc orphelin](docs/screenshots/block-orphaned.png) |
+| ![Transaction déplacée par un reorg](docs/screenshots/tx.png) | ![Compte](docs/screenshots/account.png) |
+
 ## Tests
 
 ```bash
