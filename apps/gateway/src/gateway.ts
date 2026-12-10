@@ -8,6 +8,10 @@
  * Anything else is 404. The node's other ports (P2P, metrics) are never reachable from here.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { Buckets, clientKey } from "@zkorp/spq-client/ratelimit";
+import { txGas } from "@zkorp/spq-client";
+
+export { Buckets };
 
 export const METHODS = new Set([
   "spq_getNetwork",
@@ -29,72 +33,79 @@ export interface Config {
   /** Submissions per client per minute (sustained) and burst. */
   submit: { perMin: number; burst: number };
   /** Faucet: transactions from funded accounts, per client per hour, and the most one may move. */
-  faucet: { perHour: number; maxAmount: bigint };
+  faucet: { perHour: number; maxAmount: bigint; maxPriority: bigint };
   /** Addresses of the devnet's funded accounts (their keys are public by design). */
   fundedAccounts: Set<string>;
   allowOrigin: string;
 }
 
-/** Token buckets keyed by client; idle entries are dropped so memory stays bounded. */
-export class Buckets {
-  private map = new Map<string, { tokens: number; at: number }>();
-  private capacity: number;
-  private perMs: number;
-  private now: () => number;
-  private maxKeys: number;
-  constructor(capacity: number, perMs: number, now: () => number = Date.now, maxKeys = 100_000) {
-    this.capacity = capacity;
-    this.perMs = perMs;
-    this.now = now;
-    this.maxKeys = maxKeys;
-  }
-  take(key: string, n = 1): boolean {
-    const t = this.now();
-    let b = this.map.get(key);
-    if (!b) {
-      if (this.map.size >= this.maxKeys) this.sweep(t);
-      if (this.map.size >= this.maxKeys) return false; // shed load rather than grow without bound
-      b = { tokens: this.capacity, at: t };
-      this.map.set(key, b);
-    }
-    b.tokens = Math.min(this.capacity, b.tokens + (t - b.at) * this.perMs);
-    b.at = t;
-    if (b.tokens < n) return false;
-    b.tokens -= n;
-    return true;
-  }
-  private sweep(t: number) {
-    for (const [k, b] of this.map) if (b.tokens + (t - b.at) * this.perMs >= this.capacity) this.map.delete(k);
-  }
+/** What the gateway needs from a canonically encoded transaction (ledger_core TxBody layout), or null. */
+export interface TxSummary {
+  sender: string;
+  price: bigint;
+  priority: bigint;
+  amounts: bigint[];
+  total: bigint;
+  definitionBytes: number;
 }
-
-/** Sender and total amount of a canonically encoded transaction (ledger_core TxBody layout), or null. */
-export function txSummary(hex: string): { sender: string; total: bigint; transfers: number } | null {
+const u128 = (b: Buffer, o: number) => b.readBigUInt64LE(o) + (b.readBigUInt64LE(o + 8) << 64n);
+export function txSummary(hex: string): TxSummary | null {
   if (!/^0x[0-9a-f]+$/.test(hex) || hex.length % 2) return null;
   const b = Buffer.from(hex.slice(2), "hex");
-  // sender 32, nonce u64, price u128, priority u128, transfer count u32 LE, then 48 bytes each.
-  if (b.length < 76) return null;
+  // sender 32, nonce u64, price u128, priority u128, transfer count u32 LE, 48 bytes each
+  // (recipient 32, amount u128), then the definition as a u32 LE length and its bytes.
+  if (b.length < 80) return null;
   const n = b.readUInt32LE(72);
-  if (n > 16 || b.length < 76 + 48 * n) return null;
-  let total = 0n;
-  for (let i = 0; i < n; i++) {
-    const o = 76 + 48 * i + 32;
-    total += b.readBigUInt64LE(o) + (b.readBigUInt64LE(o + 8) << 64n);
-  }
-  return { sender: "0x" + b.subarray(0, 32).toString("hex"), total, transfers: n };
+  if (n > 16 || b.length < 80 + 48 * n) return null;
+  const amounts = Array.from({ length: n }, (_, i) => u128(b, 76 + 48 * i + 32));
+  return {
+    sender: "0x" + b.subarray(0, 32).toString("hex"),
+    price: u128(b, 40),
+    priority: u128(b, 56),
+    amounts,
+    total: amounts.reduce((a, x) => a + x, 0n),
+    definitionBytes: b.readUInt32LE(76 + 48 * n),
+  };
+}
+
+/**
+ * Why a transaction from a funded (public-key) account is not an acceptable faucet payment, or
+ * null. The keys are public, so the gateway bounds everything the sender can lose, fees included:
+ * one transfer, no definition change, a price near the base price, a small priority, and
+ * amount + worst-case gas × price under the cap.
+ */
+export function faucetRefusal(t: TxSummary, nextBasePrice: bigint, cfg: Config["faucet"]): string | null {
+  if (t.amounts.length !== 1 || t.definitionBytes !== 0) return "one transfer, no definition";
+  if (t.total > cfg.maxAmount) return `at most ${cfg.maxAmount} per transaction`;
+  if (t.price > 2n * nextBasePrice) return "price above twice the base price";
+  if (t.priority > cfg.maxPriority) return `priority above ${cfg.maxPriority}`;
+  const maxGas = BigInt(txGas({ transfers: [{ recipient: "0x", amount: "0" }], definition: null }, 1));
+  if (t.total + maxGas * t.price > cfg.maxAmount) return `amount plus fees above ${cfg.maxAmount}`;
+  return null;
 }
 
 const INDEXER_ROUTE = /^\/api\/(status|blocks|reorgs|search|block\/(\d{1,12}|0x[0-9a-f]{64})|tx\/0x[0-9a-f]{64}|account\/0x[0-9a-f]{64})$/;
 const INDEXER_QUERY = new Set(["limit", "before", "q"]);
 
-export function createHandler(cfg: Config, fetchImpl: typeof fetch = fetch, now: () => number = Date.now) {
+export function createHandler(
+  cfg: Config,
+  fetchImpl: typeof fetch = fetch,
+  now: () => number = Date.now,
+  tip: () => Promise<{ next_base_price: string }> = () => Promise.reject(new Error("no node")),
+) {
+  // The base price moves at most once a block: a two-second cache keeps faucet checks off the node.
+  let cached = { at: -Infinity, price: 0n };
+  const basePrice = async () => {
+    if (now() - cached.at > 2000) cached = { at: now(), price: BigInt((await tip()).next_base_price) };
+    return cached.price;
+  };
   const general = new Buckets(cfg.rate.burst, cfg.rate.perSec / 1000, now);
   const submits = new Buckets(cfg.submit.burst, cfg.submit.perMin / 60_000, now);
   const faucet = new Buckets(1, cfg.faucet.perHour / 3_600_000, now);
 
   return async function handle(req: IncomingMessage, res: ServerResponse) {
     // cloudflared sets CF-Connecting-IP; nothing else can reach this port (internal network only).
-    const client = String(req.headers["cf-connecting-ip"] ?? req.socket.remoteAddress ?? "?");
+    const client = clientKey(String(req.headers["cf-connecting-ip"] ?? req.socket.remoteAddress ?? "?"));
     const url = new URL(req.url ?? "/", "http://gateway");
     const send = (status: number, body: unknown, extra: Record<string, string> = {}) => {
       res.writeHead(status, {
@@ -165,7 +176,14 @@ export function createHandler(cfg: Config, fetchImpl: typeof fetch = fetch, now:
       const tx = (c as { params?: { transaction?: unknown } }).params?.transaction;
       const sum = typeof tx === "string" ? txSummary(tx.toLowerCase()) : null;
       if (sum && cfg.fundedAccounts.has(sum.sender)) {
-        if (sum.total > cfg.faucet.maxAmount) return rpcError(403, -32006, `faucet: at most ${cfg.faucet.maxAmount} per transaction`);
+        let base: bigint;
+        try {
+          base = await basePrice();
+        } catch {
+          return rpcError(502, -32603, "node unavailable");
+        }
+        const why = faucetRefusal(sum, base, cfg.faucet);
+        if (why) return rpcError(403, -32006, `faucet: ${why}`);
         if (!faucet.take(client)) return rpcError(429, -32005, "faucet: one transaction per client per period");
       }
     }

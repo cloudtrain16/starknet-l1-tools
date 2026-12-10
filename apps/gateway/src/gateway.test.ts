@@ -11,8 +11,11 @@ initSignerSync({ module: readFileSync(createRequire(import.meta.url).resolve("@z
 const faucetKey = WalletKey.funded(1n, 255, "SLH-BLAKE2s-128s");
 const userKey = WalletKey.fromSeed("SLH-BLAKE2s-128s", "0x" + "42".repeat(48));
 const to = "0x" + "11".repeat(32);
-const signed = (key: WalletKey, amount: string) =>
-  signTransfer(key, { nonce: 0, price: "10", priority: "1", transfers: [{ recipient: to, amount }] }).raw;
+const signed = (key: WalletKey, amount: string, price = "10", priority = "1", recipients = 1) =>
+  signTransfer(key, {
+    nonce: 0, price, priority,
+    transfers: Array.from({ length: recipients }, (_, i) => ({ recipient: "0x" + String(11 + i).repeat(32), amount })),
+  }).raw;
 
 async function start(over: Partial<Config> = {}) {
   const upstream: Array<{ url: string; body: string }> = [];
@@ -28,12 +31,13 @@ async function start(over: Partial<Config> = {}) {
     maxBatch: 10,
     rate: { perSec: 10, burst: 40 },
     submit: { perMin: 6, burst: 3 },
-    faucet: { perHour: 6, maxAmount: 1_000_000_000n },
+    faucet: { perHour: 6, maxAmount: 1_000_000_000n, maxPriority: 10n },
     fundedAccounts: new Set([faucetKey.address]),
     allowOrigin: "*",
     ...over,
   };
-  const server: Server = createServer(createHandler(cfg, fetchImpl, () => clock));
+  const tip = async () => ({ next_base_price: "5" });
+  const server: Server = createServer(createHandler(cfg, fetchImpl, () => clock, tip));
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const rpc = (body: unknown, ip = "1.1.1.1", headers: Record<string, string> = {}) =>
@@ -53,7 +57,10 @@ test("txSummary reads the sender and the amounts of a real signed transaction", 
   }).raw;
   const s = txSummary(raw)!;
   assert.equal(s.sender, faucetKey.address);
-  assert.equal(s.transfers, 2);
+  assert.equal(s.amounts.length, 2);
+  assert.equal(s.price, 10n);
+  assert.equal(s.priority, 1n);
+  assert.equal(s.definitionBytes, 0);
   assert.equal(s.total, 1000n + (1n << 100n));
   assert.equal(txSummary("0xdeadbeef"), null);
 });
@@ -106,7 +113,9 @@ test("faucet transactions are capped in amount and rate", async () => {
   const g = await start();
   const big = await g.rpc(call("spq_submitTransaction", { transaction: signed(faucetKey, "1000000001") }), "5.5.5.5");
   assert.equal(big.status, 403);
-  assert.equal((await g.rpc(call("spq_submitTransaction", { transaction: signed(faucetKey, "1000000000") }), "5.5.5.5")).status, 200);
+  // amount + worst-case gas (73,048) x price (10) must fit the cap.
+  assert.equal((await g.rpc(call("spq_submitTransaction", { transaction: signed(faucetKey, String(1_000_000_000 - 730_480 + 1)) }), "5.5.5.5")).status, 403);
+  assert.equal((await g.rpc(call("spq_submitTransaction", { transaction: signed(faucetKey, String(1_000_000_000 - 730_480)) }), "5.5.5.5")).status, 200);
   assert.equal((await g.rpc(call("spq_submitTransaction", { transaction: signed(faucetKey, "1") }), "5.5.5.5")).status, 429);
   g.tick(600_000); // 6 per hour
   assert.equal((await g.rpc(call("spq_submitTransaction", { transaction: signed(faucetKey, "1") }), "5.5.5.5")).status, 200);
@@ -132,4 +141,29 @@ test("buckets stay bounded in memory", () => {
   assert.equal(b.take("d"), false); // full of active clients: shed
   t += 5000; // all refilled: swept on the next new key
   assert.ok(b.take("d"));
+});
+
+test("regression: a funded account cannot be drained through fees", async () => {
+  const g = await start();
+  // The review's attack: send 1 unit with a price that turns the whole balance into fees.
+  const drain = await g.rpc(call("spq_submitTransaction", { transaction: signed(faucetKey, "1", "13689628737") }), "6.6.6.1");
+  assert.equal(drain.status, 403);
+  assert.match((await drain.json()).error.message, /price above twice the base price/);
+  // Priority, several recipients and a price over 2x the base (5) are refused too; nothing reached the node.
+  assert.equal((await g.rpc(call("spq_submitTransaction", { transaction: signed(faucetKey, "1", "10", "11") }), "6.6.6.2")).status, 403);
+  assert.equal((await g.rpc(call("spq_submitTransaction", { transaction: signed(faucetKey, "1", "10", "1", 2) }), "6.6.6.3")).status, 403);
+  assert.equal((await g.rpc(call("spq_submitTransaction", { transaction: signed(faucetKey, "1", "11") }), "6.6.6.4")).status, 403);
+  assert.equal(g.upstream.length, 0);
+  // Other senders are not faucet-checked.
+  assert.equal((await g.rpc(call("spq_submitTransaction", { transaction: signed(userKey, "1", "13689628737") }), "6.6.6.5")).status, 200);
+  g.close();
+});
+
+test("regression: IPv6 clients share one budget per /64", async () => {
+  const g = await start();
+  const a = (i: number) => `2001:db8:1:2::${i.toString(16)}`;
+  assert.equal((await g.rpc(call("spq_submitTransaction", { transaction: signed(faucetKey, "1") }), a(1))).status, 200);
+  for (let i = 2; i < 10; i++) assert.equal((await g.rpc(call("spq_submitTransaction", { transaction: signed(faucetKey, "1") }), a(i))).status, 429, a(i));
+  assert.equal((await g.rpc(call("spq_submitTransaction", { transaction: signed(faucetKey, "1") }), "2001:db8:1:3::1")).status, 200);
+  g.close();
 });

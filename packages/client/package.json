@@ -5,6 +5,11 @@
   "license": "Apache-2.0",
   "description": "Typed client for the Starknet L1 node JSON-RPC API (POST /v0).",
   "type": "module",
-  "exports": { ".": "./src/index.ts" },
-  "scripts": { "test": "node --test \"src/**/*.test.ts\"" }
+  "exports": {
+    ".": "./src/index.ts",
+    "./ratelimit": "./src/ratelimit.ts"
+  },
+  "scripts": {
+    "test": "node --test \"src/**/*.test.ts\""
+  }
 }

@@ -35,10 +35,14 @@ const handler = createHandler({
   maxBatch: Number(env("MAX_BATCH", "10")),
   rate: { perSec: Number(env("RATE_PER_SEC", "10")), burst: Number(env("RATE_BURST", "40")) },
   submit: { perMin: Number(env("SUBMIT_PER_MIN", "6")), burst: Number(env("SUBMIT_BURST", "3")) },
-  faucet: { perHour: Number(env("FAUCET_PER_HOUR", "6")), maxAmount: BigInt(env("FAUCET_MAX_AMOUNT", "1000000000")) },
+  faucet: {
+    perHour: Number(env("FAUCET_PER_HOUR", "6")),
+    maxAmount: BigInt(env("FAUCET_MAX_AMOUNT", "1000000000")),
+    maxPriority: BigInt(env("FAUCET_MAX_PRIORITY", "10")),
+  },
   fundedAccounts: funded,
   allowOrigin: env("ALLOW_ORIGIN", "*"),
-});
+}, fetch, Date.now, () => node.tip());
 
 const server = createServer((req, res) => {
   handler(req, res).catch(() => {
