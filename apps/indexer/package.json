@@ -1,0 +1,12 @@
+{
+  "name": "@zkorp/spq-indexer",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "start": "node src/main.ts",
+    "test": "node --test \"src/**/*.test.ts\""
+  },
+  "dependencies": { "@zkorp/spq-client": "*" }
+}
