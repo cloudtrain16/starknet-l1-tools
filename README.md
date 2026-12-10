@@ -21,6 +21,8 @@ value.
 | `apps/explorer` | Next.js explorer: latest blocks, block, transaction and account pages with history, search by height, hash or address, a network banner, and the reorgs the indexer saw. |
 | `packages/wallet-core` | Wallet core: 24-word phrase to a 48-byte seed per network (HKDF-SHA-256, genesis hash in the info), encrypted vault (AES-256-GCM, PBKDF2 600,000), and the upstream signer in WebAssembly, pinned (`signer/SOURCE.md`). |
 | `apps/wallet` | Devnet web wallet v0.1: create or import, lock, balance, history from the indexer, send with a fee preview, tracking to 6 blocks deep, devnet faucet. |
+| `apps/gateway` | The public RPC entry: only the six `spq_*` methods, bounded bodies and batches, per-IP rate limits, a capped devnet faucet, read-only indexer routes. |
+| `deploy/` | How the public devnet runs: Docker Compose for the VPS and for the miner, image builds, [threat model](deploy/THREATS.md). |
 | `devnet/Dockerfile` | The upstream devnet in Docker (`scripts/devnet.sh` as is, API on `0.0.0.0:9545`). |
 | `docs/rpc-notes.md` | Real answers of every RPC method, captured on a devnet. |
 | `docs/wallet.md` | Design notes for a user wallet, with signing measurements. |

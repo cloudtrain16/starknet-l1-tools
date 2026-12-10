@@ -7,3 +7,5 @@ next-env.d.ts
 apps/wallet/public/signer.wasm
 out/
 apps/*/AGENTS.md
+deploy/.env
+deploy/miner/.env

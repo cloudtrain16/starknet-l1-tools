@@ -1,0 +1,9 @@
+.git
+**/node_modules
+**/.next
+**/out
+**/*.db
+**/*.db-*
+apps/wallet/public/signer.wasm
+docs/screenshots
+deploy/*.env

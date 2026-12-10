@@ -1,0 +1,28 @@
+# The devnet's only miner, on its own host: one sealing thread, capped, outbound connections only
+# (it dials the producers' relays on the VPS's Tailscale address; it listens on nothing reachable).
+# The chain values must be the producers' own (deploy/.env).
+
+services:
+  miner:
+    image: ${SPQ_NODE_IMAGE:?ghcr.io/z-korp/spq-node@sha256:...}
+    entrypoint: ["/usr/local/bin/spq-devnet"]
+    command: [miner, --peer, "${VPS_TAILSCALE_IP:?}:9000", --peer, "${VPS_TAILSCALE_IP:?}:9001",
+      --data-dir, /data, --status-secs, "60", --network, "${SPQ_NETWORK:?}",
+      --block-interval-secs, "${SPQ_BLOCK_INTERVAL_SECS:?}", --difficulty, "${SPQ_DIFFICULTY:?}", --fixed-difficulty]
+    user: "10001:10001"
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:size=16m"]
+    pids_limit: 64
+    # The miner hashes on one thread; this caps it at a quarter of a core whatever the host load.
+    cpus: 0.25
+    mem_limit: 256m
+    volumes: ["miner:/data"]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+volumes:
+  miner:
