@@ -2,6 +2,7 @@
   "name": "starknet-l1-tools",
   "private": true,
   "license": "Apache-2.0",
+  "description": "zKorp tools for Starknet L1: block explorer, indexer, TypeScript client and a devnet web wallet.",
   "type": "module",
   "workspaces": [
     "packages/*",

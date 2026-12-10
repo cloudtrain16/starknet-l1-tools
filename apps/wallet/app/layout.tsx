@@ -3,13 +3,13 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "zKorp Wallet (devnet)",
-  description: "Wallet web zKorp pour les devnets Starknet L1. Pas de fonds réels.",
+  description: "zKorp web wallet for Starknet L1 devnets. No real funds.",
   robots: { index: false, follow: false },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="fr">
+    <html lang="en">
       <body>{children}</body>
     </html>
   );

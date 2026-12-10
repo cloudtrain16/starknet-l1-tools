@@ -1,98 +1,93 @@
-# Wallet utilisateur zKorp pour Starknet L1 : ce qu'il faut
+# A user wallet for Starknet L1: design notes
 
-Base de travail : le signer du wallet de démo amont (`devtools/demo-wallet/signer`, `ledger_core` compilé en
-WebAssembly avec wasm-bindgen) et son client d'API (`devtools/demo-wallet/lib/nodeApi.ts`). Le wallet de démo
-est un outil de devnet : graines en clair dans `localStorage`, clés de devnet. Ce document dit ce qu'il faut
-ajouter pour un wallet utilisateur, avec des mesures prises le 10/12/2026 sur le commit amont `3de81e7`.
+Starting point: the upstream demo wallet's signer (`devtools/demo-wallet/signer`, `ledger_core` compiled to
+WebAssembly with wasm-bindgen) and its API client (`devtools/demo-wallet/lib/nodeApi.ts`). The demo wallet is a
+devnet tool: seeds in plain `localStorage`, devnet keys. This document lists what a user wallet needs on top of
+it, with measurements taken on 2026-12-10 at upstream commit `3de81e7`. Our devnet-only v0.1 (`packages/wallet-core`,
+`apps/wallet`) implements section 5.
 
-## 1. Ce que le signer amont donne déjà
+## 1. What the upstream signer already provides
 
-| Fonction (JS) | Rôle |
+| Function (JS) | Role |
 |---|---|
-| `WalletKey.fromSeed(scheme, seedHex)` | clé depuis une graine tirée par le navigateur (`crypto.getRandomValues`) |
-| `WalletKey.funded(network, index, scheme)` | clés publiques des comptes financés d'un devnet (à exclure d'un produit) |
-| `key.address`, `key.publicKey` | adresse = hash de la clé publique (définition par défaut, 1 clé) |
-| `key.signTransfer(json)` | construit, signe et encode une transaction de 1 à 16 transferts : `{hash, raw, bodyBytes, transactionBytes, signingMs}` |
-| `previewTransfer(...)` | gas, frais max, frais au prix de base, solde après |
-| `decodeTransaction(raw)` | décode et vérifie une transaction (utile pour l'écran de confirmation) |
+| `WalletKey.fromSeed(scheme, seedHex)` | key from a seed drawn by the browser (`crypto.getRandomValues`) |
+| `WalletKey.funded(network, index, scheme)` | keys of a devnet's funded accounts (devnet faucet only, never in a product) |
+| `key.address`, `key.publicKey` | address = hash of the public key (default definition, one key) |
+| `key.signTransfer(json)` | builds, signs and encodes a transaction of 1 to 16 transfers: `{hash, raw, bodyBytes, transactionBytes, signingMs}` |
+| `previewTransfer(...)` | gas, max fee, fee at the base price, balance after |
+| `decodeTransaction(raw)` | decodes and verifies a transaction (useful for a confirmation screen) |
 
-Le signer réutilise `ledger_core` tel quel : encodage, hash, gas et signatures sont ceux du nœud. C'est le bon
-choix pour nous aussi ; ne pas réécrire la crypto en TypeScript.
+The signer reuses `ledger_core` as is: encoding, hashes, gas and signatures are the node's own. We keep it that
+way rather than re-implementing the cryptography in TypeScript.
 
-## 2. Mesures
+## 2. Measurements
 
-Signer amont compilé en WebAssembly (`wasm-pack --release`, Rust 1.99.1), exécuté dans Node 24 (V8, un seul
-thread) sur la machine de dev (Windows 11, x86-64). Cinq signatures par schéma, transfert à un destinataire.
+Upstream signer compiled to WebAssembly (`wasm-pack --release`, Rust 1.99.1), run in Node 24 (V8, one thread)
+on a development machine (Windows 11, x86-64). Five signatures per scheme, one-recipient transfer.
 
-| Schéma | Graine | Clé publique | Génération de clé | Signature (médiane, min–max) | Transaction signée |
+| Scheme | Seed | Public key | Key generation | Signing (median, min–max) | Signed transaction |
 |---|---|---|---|---|---|
-| SLH-BLAKE2s-128s (devnet) | 48 o | 32 o | 34 ms | **259 ms** (240–305) | **8 017 o** |
-| SLH-DSA-SHA2-128s (FIPS 205) | 48 o | 32 o | 51 ms | **433 ms** (402–452) | **8 017 o** |
+| SLH-BLAKE2s-128s (devnet) | 48 B | 32 B | 34 ms | **259 ms** (240–305) | **8,017 B** |
+| SLH-DSA-SHA2-128s (FIPS 205) | 48 B | 32 B | 51 ms | **433 ms** (402–452) | **8,017 B** |
 
-- Une transaction d'un transfert : corps 128 o + clé publique 32 o + signature 7 856 o (SLH-DSA « s ») + 1 o de
-  schéma. Chaque transfert de plus ajoute 48 o au corps, la signature ne change pas.
-- La signature est lente pour une UI (¼ à ½ s par transaction) : elle doit tourner dans un Web Worker (le wallet
-  de démo le fait déjà, `lib/signer/signer.worker.ts`). Pas mesuré sur mobile : à faire avant de choisir entre
-  web et extension, un téléphone milieu de gamme sera nettement plus lent.
-- Le schéma final n'est pas choisi en amont : le wallet doit lire `scheme` dans `spq_getNetwork` et refuser un
-  réseau dont il ne connaît pas le schéma.
-- SLH-DSA est sans état : signer deux fois avec la même clé ne pose pas de problème (contrairement à XMSS/LMS),
-  donc pas de compteur à synchroniser entre appareils.
+- A one-transfer transaction: 128 B body + 32 B public key + 7,856 B signature (SLH-DSA "s") + 1 B scheme tag.
+  Each extra transfer adds 48 B to the body; the signature does not change.
+- Signing is slow for a UI (¼ to ½ s per transaction), so it runs in a Web Worker (as the demo wallet does,
+  `lib/signer/signer.worker.ts`). In the browser (headless Edge, worker) our wallet takes about 0.5 s from the
+  click to the node accepting the transaction. Not measured on mobile yet; a mid-range phone will be slower.
+- The final scheme is not chosen upstream: the wallet reads `scheme` from `spq_getNetwork` and refuses a network
+  whose scheme it does not know.
+- SLH-DSA is stateless: signing twice with one key is fine (unlike XMSS/LMS), so there is no counter to keep in
+  sync across devices.
 
-## 3. Clés : génération et stockage
+## 3. Keys: generation and storage
 
-- **Génération.** Graine de 48 o (`seedLength(scheme)`) tirée par `crypto.getRandomValues`, clé dérivée par
-  `fromSeed`. Aujourd'hui une adresse = H(clé publique) : rien à enregistrer on-chain, le premier transfert reçu
-  crée le compte (et coûte 20 000 gas à l'envoyeur).
-- **Sauvegarde.** Une graine de 48 o ne tient pas dans une phrase BIP-39 de 24 mots (32 o). Proposition :
-  phrase de 24 mots = 32 o d'entropie, étirée en 48 o par HKDF-SHA-256 avec un sel qui nomme le schéma
-  (`zkorp/spq/slh-128s/v0`). Un index de compte dans le sel donne plusieurs comptes par phrase. À faire valider
-  par StarkWare : aucun schéma de dérivation n'est défini en amont, et un autre wallet ne retrouvera pas les
-  comptes tant qu'il n'y a pas de standard.
-- **Stockage au repos.** Graine chiffrée (AES-GCM, clé dérivée du mot de passe par PBKDF2 ≥ 600 000 itérations
-  ou Argon2id en WASM) dans IndexedDB ; jamais en clair dans `localStorage`. Graine en mémoire seulement dans le
-  worker de signature, effacée au verrouillage (le signer amont dépend déjà de `zeroize`).
-- **Extension.** Même chose dans `chrome.storage.local`, le worker de signature dans l'offscreen document ou le
-  service worker ; la page web ne voit jamais la graine.
-- **Plus tard (multisig k-of-n).** Le format de compte prévoit plusieurs clés, un gardien, des délais et des
-  watchtowers. Le wallet doit garder une liste de clés par compte, pas une seule clé, dès la v1 du modèle de
-  données.
+- **Generation.** A 48-byte seed (`seedLength(scheme)`), key derived by `fromSeed`. Today an address is
+  H(public key): nothing to register on chain, the first transfer received creates the account (and costs the
+  sender 20,000 gas).
+- **Backup.** A 48-byte seed does not fit a 24-word BIP-39 phrase (32 bytes). v0.1: a 24-word phrase (32 bytes
+  of entropy) stretched to 48 bytes by HKDF-SHA-256, salt `zkorp/spq/seed/v0`, info
+  `<genesis_hash>/<scheme>/<index>`, so keys are kept separate per network, per scheme and per account index.
+  No derivation scheme is defined upstream, so another wallet will not find the same accounts until there is a
+  shared standard; we would happily follow one.
+- **At rest.** The phrase is encrypted (AES-256-GCM, key from the password by PBKDF2-SHA-256, 600,000
+  iterations), never stored in plain text. The seed lives only in the signing worker and is dropped on lock.
+  v0.1 keeps the encrypted vault in `localStorage`; IndexedDB or Argon2id are possible next steps.
+- **Extension.** The same in `chrome.storage.local`, the signing worker in the offscreen document or the service
+  worker, so the web page never sees the seed.
+- **Later (k-of-n multisig).** The account format plans several keys, a guardian, delays and watchtowers. The
+  wallet's data model should hold a list of keys per account, not a single key, from the start.
 
-## 4. Ce qui manque dans l'API pour un wallet
+## 4. What the API is missing for a wallet
 
-1. **Historique d'un compte** : aucune méthode. Il faut notre indexeur (`apps/indexer`, `GET /api/account/:addr`)
-   ou une méthode `spq_getAccountTransactions` côté nœud.
-2. **Frais réels d'une transaction incluse** : le nœud ne rend que le gas total du bloc. Le wallet peut calculer
-   le gas *avant* l'envoi (`spq_getAccount(destinataire).exists` donne le nombre de comptes créés), mais pas
-   relire ce qu'il a payé. Il faut un reçu (`gas`, `burned`, `priority_fee`) dans `spq_getTransactionStatus`.
-3. **Notifications** : pas d'abonnement (WebSocket/SSE) aux nouveaux blocs ni au statut d'une transaction ; le
-   wallet doit interroger toutes les secondes.
-4. **Estimation de prix** : seul `next_base_price` existe. Rien sur la priorité habituelle ni sur le remplissage
-   du pool ; un `spq_getFeeHistory` (base price et priorités des N derniers blocs) suffirait.
-5. **Règles de compte** : config du compte (clés, seuil, gardien, délais, watchtowers), transferts retardés en
-   attente et alertes ne sont pas lisibles. Rien n'est exécuté par le nœud aujourd'hui, mais le wallet devra
-   afficher « ce transfert part dans 24 h, annulable » : il faut une méthode de lecture avant l'activation.
-6. **Lecture à une hauteur passée** : `at` n'accepte que le tip ; pas de solde à un bloc donné.
-7. **Nœuds publics** : l'API n'est pas authentifiée et n'a pas de limitation ; il nous faut une passerelle (TLS,
-   rate-limit, liste de méthodes) devant un nœud `ROLE=api`.
+1. **Account history**: no method. It takes our indexer (`apps/indexer`, `GET /api/account/:addr`) or a
+   node-side `spq_getAccountTransactions`.
+2. **Actual fee of an included transaction**: the node returns only the block's total gas. A wallet can compute
+   the gas *before* sending (`spq_getAccount(recipient).exists` gives the number of records created), but cannot
+   read back what it paid. A receipt (`gas`, `burned`, `priority_fee`) in `spq_getTransactionStatus` would do.
+3. **Notifications**: no subscription (WebSocket/SSE) to new blocks or to a transaction's status; the wallet
+   polls every few seconds.
+4. **Fee estimation**: only `next_base_price`. Nothing on usual priorities or pool fill; a `spq_getFeeHistory`
+   (base price and priorities of the last N blocks) would be enough.
+5. **Account rules**: an account's config (keys, threshold, guardian, delays, watchtowers), pending delayed
+   transfers and alerts are not readable. The node does not run them yet, but a wallet will need to show "this
+   transfer executes in 24 h, cancellable", so a read method should come with the feature.
+6. **Reads at a past height**: `at` only accepts the tip; there is no balance at a given block.
+7. **Public nodes**: the API is not authenticated and has no rate limiting; a public deployment needs a gateway
+   (TLS, rate limits, method allow-list) in front of a `ROLE=api` node.
 
-## 5. Proposition de première version (v0.1, devnet/testnet)
+## 5. v0.1 scope (devnet only)
 
-> **Fait (devnet seulement)** : `packages/wallet-core` et `apps/wallet`, voir le README. Écarts avec la
-> proposition ci-dessous : le coffre est dans `localStorage` (chiffré) plutôt qu'IndexedDB, un seul destinataire
-> par envoi dans l'interface (le signer en accepte 16), la phrase est dérivée par HKDF-SHA-256 avec le sel
-> `zkorp/spq/seed/v0` et l'info `<genesis_hash>/<schéma>/<index>`. Signature mesurée dans le navigateur
-> (Edge headless, worker) : environ 0,5 s entre le clic et l'acceptation par le nœud.
+A **web** wallet first (Next.js, like the explorer and the demo wallet), an extension later on the same core.
 
-Wallet **web** d'abord (Next.js, comme l'explorer et le wallet de démo), extension ensuite avec le même cœur.
-
-- **Cœur partagé** `packages/wallet-core` : signer amont en WASM (vendu tel quel, version épinglée au commit du
-  nœud), worker de signature, coffre chiffré (graine + mot de passe), dérivation 24 mots → graine 48 o,
-  construction et aperçu de transaction, client `@zkorp/spq-client`.
-- **Écrans** : créer/importer (24 mots), verrouiller/déverrouiller, solde et nonce (`spq_getAccount`), historique
-  (indexeur zKorp), envoyer 1 à 16 destinataires avec aperçu du gas et des frais, suivi jusqu'à l'inclusion puis
-  `depth ≥ 6` (les reorgs sont fréquents), lien vers l'explorer.
-- **Hors v0.1** : multisig, gardien, délais et watchtowers (le nœud ne les exécute pas), Ledger/Keystone
-  (aucun firmware ne signe SLH-DSA aujourd'hui), mainnet.
-- **Effort estimé** : 3 à 4 semaines pour une personne, dont une semaine pour le coffre et la dérivation, qui
-  demandent une revue de sécurité externe avant toute valeur réelle.
+- **Shared core** `packages/wallet-core`: the upstream signer in WebAssembly (vendored unmodified, pinned to the
+  node's commit, see `signer/SOURCE.md`), encrypted vault, 24-word phrase to 48-byte seed, transfer building
+  and preview, `@zkorp/spq-client`.
+- **Screens**: create/import (24 words), lock/unlock with auto-lock, balance and nonce (`spq_getAccount`),
+  history (indexer), send with gas and fee preview, tracking until inclusion and then `depth ≥ 6` (reorgs are
+  frequent), links to the explorer, and a devnet faucet.
+- **Differences from the plan**: one recipient per send in the UI (the signer accepts 16); the vault is in
+  `localStorage` (encrypted) rather than IndexedDB.
+- **Out of scope for v0.1**: multisig, guardian, delays and watchtowers (the node does not run them), hardware
+  wallets (no firmware signs SLH-DSA today), mainnet, and anything of value: the vault and the derivation need an
+  external security review first.

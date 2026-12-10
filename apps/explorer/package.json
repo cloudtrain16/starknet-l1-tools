@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "license": "Apache-2.0",
+  "description": "Block explorer for Starknet L1 devnets, on top of the node API and the indexer.",
   "type": "module",
   "scripts": {
     "dev": "next dev",

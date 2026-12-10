@@ -1,83 +1,99 @@
 ﻿# starknet-l1-tools
 
-Outils zKorp pour [Starknet L1](https://github.com/starkware-libs/starknet-l1) : block explorer, indexeur,
-client TypeScript, et la préparation d'un wallet.
+A block explorer, an indexer, a typed TypeScript client and a devnet web wallet for
+[Starknet L1](https://github.com/starkware-libs/starknet-l1), StarkWare's post-quantum base layer.
 
-| Chemin | Contenu |
+**Status: devnet only, not audited.** Built and tested against local devnets of `starkware-libs/starknet-l1` at
+commit [`3de81e7`](https://github.com/starkware-libs/starknet-l1/commit/3de81e7); the node's API and formats
+change upstream, and we follow them by hand. The wallet holds devnet keys only: do not use it with anything of
+value.
+
+| Explorer: latest blocks | Explorer: a block orphaned by a reorg | Wallet: a transfer settled |
+|---|---|---|
+| ![Latest blocks](docs/screenshots/home.png) | ![Orphaned block](docs/screenshots/block-orphaned.png) | ![Wallet](docs/screenshots/wallet-4-confirmed.png) |
+
+## What is here
+
+| Path | What |
 |---|---|
-| `packages/client` | Client TypeScript typé des six méthodes JSON-RPC du nœud (`spq_*`), batches, erreurs nommées, et le barème de gas du nœud (`txGas`, `feeSplit`). Sans dépendance. |
-| `apps/indexer` | Suit la chaîne depuis le tip, gère les reorgs (blocs orphelins conservés et marqués), stocke blocs, transactions, transferts, soldes et reorgs dans SQLite (`node:sqlite`), et sert une API HTTP (`/api/...`). |
-| `packages/wallet-core` | Cœur du wallet : phrase de 24 mots → graine 48 o par réseau (HKDF, genèse incluse), coffre chiffré (AES-256-GCM, PBKDF2 600 000), signer amont en WASM épinglé (`signer/SOURCE.md`). |
-| `apps/wallet` | Wallet web v0.1, **devnet seulement** : créer/importer, verrouiller, solde, historique (indexeur), envoi avec aperçu des frais, suivi jusqu'à 6 blocs de profondeur, faucet devnet. |
-| `apps/explorer` | Explorer Next.js : derniers blocs, bloc, transaction, compte avec historique, recherche hauteur/hash/adresse, bandeau réseau, reorgs vus. |
-| `devnet/Dockerfile` | Image du devnet amont (`scripts/devnet.sh` tel quel, API exposée sur `0.0.0.0:9545`). |
-| `docs/rpc-notes.md` | Réponses réelles de chaque méthode RPC, relevées sur un devnet. |
-| `docs/wallet.md` | Ce qu'il faut pour un wallet utilisateur zKorp, avec mesures du signer amont. |
+| `packages/client` | Typed client for the node's six JSON-RPC methods (`spq_*`): batches, named errors, and the node's gas schedule (`txGas`, `feeSplit`). No dependencies. |
+| `apps/indexer` | Follows the chain from the tip, handles reorgs (orphaned blocks are kept and flagged), stores blocks, transactions, transfers, balances and reorgs in SQLite (`node:sqlite`), and serves an HTTP API (`/api/...`). |
+| `apps/explorer` | Next.js explorer: latest blocks, block, transaction and account pages with history, search by height, hash or address, a network banner, and the reorgs the indexer saw. |
+| `packages/wallet-core` | Wallet core: 24-word phrase to a 48-byte seed per network (HKDF-SHA-256, genesis hash in the info), encrypted vault (AES-256-GCM, PBKDF2 600,000), and the upstream signer in WebAssembly, pinned (`signer/SOURCE.md`). |
+| `apps/wallet` | Devnet web wallet v0.1: create or import, lock, balance, history from the indexer, send with a fee preview, tracking to 6 blocks deep, devnet faucet. |
+| `devnet/Dockerfile` | The upstream devnet in Docker (`scripts/devnet.sh` as is, API on `0.0.0.0:9545`). |
+| `docs/rpc-notes.md` | Real answers of every RPC method, captured on a devnet. |
+| `docs/wallet.md` | Design notes for a user wallet, with signing measurements. |
 
-## Prérequis
+## Run it against a devnet
 
-- Node 24 ou plus (TypeScript exécuté directement, `node:sqlite` intégré). `npm install` à la racine.
-- Un nœud Starknet L1 avec `--api-listen`. Sans Rust en local, Docker suffit (ci-dessous).
+Needs Node 24 or later (it runs TypeScript directly and uses the built-in `node:sqlite`) and Docker (or Rust,
+to build the node natively).
 
-## Lancer le tout contre un devnet
+```bash
+git clone https://github.com/z-korp/starknet-l1-tools && cd starknet-l1-tools
+npm install
+```
 
-1. **Devnet** (build release du nœud dans Docker, une dizaine de minutes la première fois ; le dépôt amont est
-   cloné à côté, pas dans ce dépôt) :
+1. **Devnet.** A release build of the node in Docker, about ten minutes the first time. The upstream repository
+   is cloned next to this one, at the commit we test against:
 
    ```bash
    git clone https://github.com/starkware-libs/starknet-l1 ../starknet-l1
+   git -C ../starknet-l1 checkout 3de81e7
    docker build -f devnet/Dockerfile -t spq-devnet-local ../starknet-l1
-   docker run -d --name spq-devnet -p 9545:9545 spq-devnet-local 3
+   docker run -d --name spq-devnet -p 9545:9545 -e WALLET_ACCOUNTS=244 spq-devnet-local 3
    curl -s -H 'Content-Type: application/json' http://127.0.0.1:9545/v0 -d '{"jsonrpc":"2.0","id":1,"method":"spq_getTip"}'
    ```
 
-   Variables de `scripts/devnet.sh` passées par `-e` : `MINERS`, `BLOCK_INTERVAL_SECS`, `DIFFICULTY`,
-   `WALLET_ACCOUNTS`… Avec Rust installé, `API_PORT=9545 scripts/devnet.sh 3` dans le dépôt amont fait la même chose.
+   `-e` passes `scripts/devnet.sh`'s variables (`MINERS`, `BLOCK_INTERVAL_SECS`, `DIFFICULTY`,
+   `WALLET_ACCOUNTS`…). `WALLET_ACCOUNTS=244` keeps the devnet's own load off the last funded accounts, which the
+   wallet's faucet uses. With Rust installed, `API_PORT=9545 scripts/devnet.sh 3` in the upstream repository does
+   the same.
 
-2. **Indexeur** :
+2. **Indexer** (in its own terminal):
 
    ```bash
    npm start -w apps/indexer
    ```
 
-   | Variable | Défaut |
+   | Variable | Default |
    |---|---|
    | `SPQ_RPC_URL` | `http://127.0.0.1:9545/v0` |
    | `INDEXER_DB` | `indexer.db` |
    | `INDEXER_PORT` | `8787` |
-   | `START_HEIGHT` | `0` (hauteur où commencer sur une base vide) |
+   | `START_HEIGHT` | `0` (where an empty index starts) |
    | `POLL_MS` | `1000` |
 
-   API : `GET /api/status`, `/api/blocks?limit=&before=`, `/api/block/:hauteur|:hash`, `/api/tx/:hash`,
-   `/api/account/:adresse?limit=&before=`, `/api/reorgs`, `/api/search?q=`.
+   API: `GET /api/status`, `/api/blocks?limit=&before=`, `/api/block/:height|:hash`, `/api/tx/:hash`,
+   `/api/account/:address?limit=&before=`, `/api/reorgs`, `/api/search?q=`.
 
-3. **Explorer** :
-
-   ```bash
-   npm run build -w apps/explorer && npm start -w apps/explorer   # http://localhost:3000
-   ```
-
-   `SPQ_RPC_URL` et `INDEXER_URL` (défaut `http://127.0.0.1:8787`) sont lus côté serveur : le navigateur
-   n'appelle ni le nœud ni l'indexeur.
-
-4. **Wallet** (devnet seulement, site statique, le navigateur parle directement au nœud et à l'indexeur) :
+3. **Explorer** on http://localhost:3000:
 
    ```bash
-   npm run dev -w apps/wallet   # http://localhost:3001
+   npm run build -w apps/explorer && npm start -w apps/explorer
    ```
 
-   `NEXT_PUBLIC_SPQ_RPC_URL`, `NEXT_PUBLIC_INDEXER_URL`, `NEXT_PUBLIC_EXPLORER_URL` (défauts locaux),
-   `NEXT_PUBLIC_FAUCET_INDEX` (défaut : le dernier compte financé ; lancer le devnet avec
-   `-e WALLET_ACCOUNTS=244` pour que la charge du devnet n'y touche pas). `npm run build -w apps/wallet` produit
-   `apps/wallet/out/`, à servir à la racine d'un domaine.
+   `SPQ_RPC_URL` and `INDEXER_URL` (default `http://127.0.0.1:8787`) are read on the server: the browser calls
+   neither the node nor the indexer.
 
-5. **Arrêt** : `docker rm -f spq-devnet`, puis Ctrl-C sur l'indexeur, l'explorer et le wallet.
+4. **Wallet** on http://localhost:3001 (a static site: the browser talks to the node and the indexer directly):
 
-### Voir des reorgs
+   ```bash
+   npm run dev -w apps/wallet
+   ```
 
-Sur localhost la propagation est quasi instantanée : un sceau concurrent arrive périmé et les reorgs sont rares
-(aucun en 50 blocs avec 2 mineurs). Avec 400 ms de latence entre les processus du devnet, ils deviennent
-fréquents (3 en 30 blocs) et durent assez longtemps pour que l'indexeur (`POLL_MS=200`) les voie :
+   `NEXT_PUBLIC_SPQ_RPC_URL`, `NEXT_PUBLIC_INDEXER_URL`, `NEXT_PUBLIC_EXPLORER_URL` (local defaults) and
+   `NEXT_PUBLIC_FAUCET_INDEX` (default: the last funded account). `npm run build -w apps/wallet` writes a static
+   site to `apps/wallet/out/`, to serve at the root of a domain.
+
+5. **Stop**: `docker rm -f spq-devnet`, then Ctrl-C the indexer, the explorer and the wallet.
+
+### Seeing reorgs
+
+On localhost blocks propagate almost instantly, so a competing seal arrives stale and reorgs are rare (none in 50
+blocks with 2 miners). With 400 ms of latency between the devnet's processes they become frequent (3 in 30
+blocks) and last long enough for the indexer (`POLL_MS=200`) to see them:
 
 ```bash
 docker run -d --name spq-devnet --cap-add NET_ADMIN -p 9545:9545 \
@@ -85,37 +101,30 @@ docker run -d --name spq-devnet --cap-add NET_ADMIN -p 9545:9545 \
 docker exec -u 0 spq-devnet sh -c 'apt-get -qq update && apt-get -qq install -y iproute2 && tc qdisc add dev lo root netem delay 400ms'
 ```
 
-## Captures
+## What the explorer shows, and what it cannot show yet
+
+- Fees burned per block (gas × base price, exact). Burned and priority fees per transaction, computed with the
+  node's gas schedule and shown only when they add up exactly to the block's gas; otherwise "n/a".
+- Reorgs seen by the indexer, orphaned blocks and transactions, competing blocks at one height.
+- Not exposed by the node API, so shown as such: the Bitcoin AuxPoW seal, work, the proven height, signatures.
+- Delayed transfers, watchtower alerts and account rules: a place on the account page, not run by the node yet.
+
+## More screenshots
 
 | | |
 |---|---|
-| ![Derniers blocs](docs/screenshots/home.png) | ![Bloc orphelin](docs/screenshots/block-orphaned.png) |
-| ![Transaction déplacée par un reorg](docs/screenshots/tx.png) | ![Compte](docs/screenshots/account.png) |
-
-## Wallet
-
-| | |
-|---|---|
-| ![Création](docs/screenshots/wallet-1-create.png) | ![Aperçu des frais](docs/screenshots/wallet-3-preview.png) |
-| ![Envoi confirmé et historique](docs/screenshots/wallet-4-confirmed.png) | ![Verrouillé](docs/screenshots/wallet-5-locked.png) |
+| ![Reorgs](docs/screenshots/reorgs.png) | ![A transaction moved by a reorg](docs/screenshots/tx.png) |
+| ![Account](docs/screenshots/account.png) | ![Wallet: fee preview](docs/screenshots/wallet-3-preview.png) |
+| ![Wallet: create](docs/screenshots/wallet-1-create.png) | ![Wallet: locked](docs/screenshots/wallet-5-locked.png) |
 
 ## Tests
 
 ```bash
-npm test          # client, indexeur (dont reorgs), formatage de l'explorer
+npm test          # client, indexer (reorgs included), wallet core (vault, derivation, signer), explorer formatting
 npm run typecheck
 ```
 
-## Ce que l'explorer montre, et ce qu'il ne peut pas encore montrer
+## License
 
-- Frais brûlés par bloc (gas × prix de base, exact). Frais brûlés et de priorité par transaction : calculés avec
-  le barème du nœud, affichés seulement quand la somme retombe exactement sur le gas du bloc, sinon « n/a ».
-- Reorgs vus par l'indexeur, blocs et transactions orphelins, blocs concurrents à une même hauteur.
-- Pas exposés par l'API, donc affichés comme tels : sceau AuxPoW Bitcoin, travail, hauteur prouvée, signatures.
-- Transferts retardés, alertes de watchtower et règles de compte : emplacement prévu sur la page compte, pas
-  encore exécutés par le nœud.
-
-## Licence
-
-Apache 2.0, voir [`LICENSE`](LICENSE). Le nœud et le signer dont dépendent ces outils viennent de
-[starkware-libs/starknet-l1](https://github.com/starkware-libs/starknet-l1), également sous Apache 2.0.
+Apache 2.0, see [`LICENSE`](LICENSE). The node and the signer these tools build on come from
+[starkware-libs/starknet-l1](https://github.com/starkware-libs/starknet-l1), also Apache 2.0.

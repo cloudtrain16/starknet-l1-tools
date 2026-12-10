@@ -13,7 +13,7 @@ const AUTO_LOCK_MS = 15 * 60_000;
 const SAFE_DEPTH = 6;
 
 const node = new SpqClient(RPC_URL);
-const fmt = (a: string | bigint) => String(a).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+const fmt = (a: string | bigint) => String(a).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 const short = (h: string) => `${h.slice(0, 10)}…${h.slice(-6)}`;
 
 function loadVault(): VaultFile | null {
@@ -36,7 +36,7 @@ export function Wallet() {
 
   useEffect(() => {
     setVault(loadVault());
-    node.network().then(setNet, (e) => setNetError(`nœud injoignable (${RPC_URL}) : ${e.message}`));
+    node.network().then(setNet, (e) => setNetError(`node unreachable (${RPC_URL}): ${e.message}`));
   }, []);
 
   const lock = useCallback(() => {
@@ -64,7 +64,7 @@ export function Wallet() {
 
   /** Derives this network's key from the phrase and hands only the seed to the worker. */
   const unlockWith = async (mnemonic: string) => {
-    if (!net) throw new Error("réseau inconnu");
+    if (!net) throw new Error("unknown network");
     const seed = await deriveSeed(mnemonic, { genesisHash: net.genesis_hash, scheme: net.scheme, index: 0 });
     const s = new Signer();
     const { address } = await s.call<{ address: Hex }>({ op: "load", scheme: net.scheme, seed });
@@ -74,12 +74,12 @@ export function Wallet() {
 
   return (
     <>
-      <div className="devnet-banner" role="alert">DEVNET — pas de fonds réels. Ne mettez rien de valeur dans ce wallet.</div>
+      <div className="devnet-banner" role="alert">DEVNET ONLY — no real funds. Do not put anything of value in this wallet.</div>
       <header className="top">
         <div className="bar">
           <span className="brand">zKorp Wallet · Starknet L1</span>
           <span className="network">
-            {net ? <>réseau <b>{net.network_id}</b> · {net.scheme} · genèse <span className="mono">{short(net.genesis_hash)}</span></> : netError ?? "connexion…"}
+            {net ? <>network <b>{net.network_id}</b> · {net.scheme} · genesis <span className="mono">{short(net.genesis_hash)}</span></> : netError ?? "connecting…"}
           </span>
           {address && <button className="secondary" onClick={lock}>Verrouiller</button>}
         </div>
@@ -87,7 +87,7 @@ export function Wallet() {
       <main>
         {netError && <section className="card error">{netError}</section>}
         {net && !net.funded_accounts && (
-          <section className="card error">Ce nœud ne ressemble pas à un devnet (pas de comptes financés) : ce wallet ne sert que sur un devnet.</section>
+          <section className="card error">This node does not look like a devnet (no funded accounts): this wallet only works on a devnet.</section>
         )}
         {net && !!net.funded_accounts && vault === null && <Onboard onDone={async (file, m) => { localStorage.setItem(VAULT_KEY, JSON.stringify(file)); setVault(file); await unlockWith(m); }} />}
         {net && !!net.funded_accounts && vault && !address && (
@@ -114,7 +114,7 @@ function Onboard({ onDone }: { onDone: (file: VaultFile, mnemonic: string) => Pr
     setErr(undefined);
     const m = checkMnemonic(phrase);
     if (m instanceof Error) return setErr(m.message);
-    if (pw !== pw2) return setErr("les mots de passe diffèrent");
+    if (pw !== pw2) return setErr("the passwords differ");
     setBusy(true);
     try {
       await onDone(await sealVault(m, pw), m);
@@ -127,23 +127,23 @@ function Onboard({ onDone }: { onDone: (file: VaultFile, mnemonic: string) => Pr
   return (
     <section className="card narrow">
       <div className="tabs">
-        <button className={mode === "create" ? "" : "secondary"} onClick={() => setMode("create")}>Créer un wallet</button>
-        <button className={mode === "import" ? "" : "secondary"} onClick={() => setMode("import")}>Importer 24 mots</button>
+        <button className={mode === "create" ? "" : "secondary"} onClick={() => setMode("create")}>Create a wallet</button>
+        <button className={mode === "import" ? "" : "secondary"} onClick={() => setMode("import")}>Import 24 words</button>
       </div>
       {mode === "create" ? (
         <>
-          <p>Notez ces 24 mots dans l&apos;ordre. Ils sont la seule sauvegarde de vos comptes, sur tous les réseaux.</p>
+          <p>Write these 24 words down, in order. They are the only backup of your accounts, on every network.</p>
           <ol className="words">{phrase.split(" ").map((w, i) => <li key={i}>{w}</li>)}</ol>
-          <label><input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} /> J&apos;ai noté la phrase</label>
+          <label><input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} /> I have written the phrase down</label>
         </>
       ) : (
-        <label>Phrase de 24 mots<textarea rows={4} value={phrase} onChange={(e) => setPhrase(e.target.value)} spellCheck={false} autoComplete="off" /></label>
+        <label>24-word phrase<textarea rows={4} value={phrase} onChange={(e) => setPhrase(e.target.value)} spellCheck={false} autoComplete="off" /></label>
       )}
-      <label>Mot de passe (10 caractères minimum)<input type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="new-password" /></label>
-      <label>Confirmer<input type="password" value={pw2} onChange={(e) => setPw2(e.target.value)} autoComplete="new-password" /></label>
+      <label>Password (at least 10 characters)<input type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="new-password" /></label>
+      <label>Confirm<input type="password" value={pw2} onChange={(e) => setPw2(e.target.value)} autoComplete="new-password" /></label>
       {err && <p className="error">{err}</p>}
-      <button disabled={busy || (mode === "create" && !saved)} onClick={submit}>{busy ? "Chiffrement…" : "Créer le coffre"}</button>
-      <p className="note">La phrase est chiffrée (AES-256-GCM, clé tirée du mot de passe par PBKDF2-SHA-256, 600 000 itérations) et gardée dans ce navigateur uniquement.</p>
+      <button disabled={busy || (mode === "create" && !saved)} onClick={submit}>{busy ? "Encrypting…" : "Create the vault"}</button>
+      <p className="note">The phrase is encrypted (AES-256-GCM, key derived from the password by PBKDF2-SHA-256, 600,000 iterations) and kept in this browser only.</p>
     </section>
   );
 }
@@ -159,19 +159,19 @@ function Unlock({ vault, onOpen, onForget }: { vault: VaultFile; onOpen: (m: str
     try {
       await onOpen(await openVault(vault, pw));
     } catch (e) {
-      setErr(e instanceof WrongPassword ? "mot de passe incorrect" : e instanceof Error ? e.message : String(e));
+      setErr(e instanceof WrongPassword ? "wrong password" : e instanceof Error ? e.message : String(e));
     }
     setBusy(false);
   };
   return (
     <form className="card narrow" onSubmit={submit}>
-      <h2>Wallet verrouillé</h2>
-      <label>Mot de passe<input type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoFocus autoComplete="current-password" /></label>
+      <h2>Wallet locked</h2>
+      <label>Password<input type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoFocus autoComplete="current-password" /></label>
       {err && <p className="error">{err}</p>}
-      <button disabled={busy}>{busy ? "Ouverture…" : "Déverrouiller"}</button>
+      <button disabled={busy}>{busy ? "Unlocking…" : "Unlock"}</button>
       <p className="note">
-        Mot de passe perdu ? Seule la phrase de 24 mots permet de retrouver les comptes.{" "}
-        <a href="#" onClick={(e) => { e.preventDefault(); if (confirm("Effacer le coffre de ce navigateur ? Sans la phrase, les comptes sont perdus.")) onForget(); }}>Effacer ce wallet</a>
+        Lost the password? Only the 24-word phrase can recover the accounts.{" "}
+        <a href="#" onClick={(e) => { e.preventDefault(); if (confirm("Erase the vault from this browser? Without the phrase, the accounts are lost.")) onForget(); }}>Erase this wallet</a>
       </p>
     </form>
   );
@@ -217,7 +217,7 @@ function Account({ net, address, signer }: { net: NetworkInfo; address: Hex; sig
   }, [sent]);
 
   const faucet = async () => {
-    setFaucetMsg("signature…");
+    setFaucetMsg("signing…");
     try {
       const index = Number(process.env.NEXT_PUBLIC_FAUCET_INDEX ?? (net.funded_accounts - 1));
       const t = await node.tip();
@@ -229,9 +229,9 @@ function Account({ net, address, signer }: { net: NetworkInfo; address: Hex; sig
       });
       await node.submitTransaction(signed.raw);
       setSent((l) => [{ hash: signed.hash, to: address, amount: "1000000000", status: "pool" }, ...l]);
-      setFaucetMsg("1 000 000 000 demandés au faucet du devnet");
+      setFaucetMsg("1,000,000,000 requested from the devnet faucet");
     } catch (e) {
-      setFaucetMsg(e instanceof RpcError ? `refusé : ${e.codeName ?? e.message}` : String(e));
+      setFaucetMsg(e instanceof RpcError ? `refused: ${e.codeName ?? e.message}` : String(e));
     }
   };
 
@@ -240,23 +240,23 @@ function Account({ net, address, signer }: { net: NetworkInfo; address: Hex; sig
       <section className="card">
         <div className="row">
           <div>
-            <div className="note">Compte 0 sur le réseau {net.network_id}</div>
-            <div className="mono addr">{address} <button className="link" onClick={() => navigator.clipboard.writeText(address)}>copier</button></div>
+            <div className="note">Account 0 on network {net.network_id}</div>
+            <div className="mono addr">{address} <button className="link" onClick={() => navigator.clipboard.writeText(address)}>copy</button></div>
           </div>
-          <a href={`${EXPLORER_URL}/account/${address}`} target="_blank" rel="noreferrer">Voir dans l&apos;explorer ↗</a>
+          <a href={`${EXPLORER_URL}/account/${address}`} target="_blank" rel="noreferrer">View in the explorer ↗</a>
         </div>
-        <div className="balance">{acc ? fmt(acc.balance) : "…"} <span className="unit">unités de base</span></div>
+        <div className="balance">{acc ? fmt(acc.balance) : "…"} <span className="unit">base units</span></div>
         <div className="note">
-          nonce {acc?.nonce ?? "…"} · hauteur {acc?.tip.height ?? "…"}
-          {acc?.pool_tx && <> · en attente : <span className="mono">{short(acc.pool_tx)}</span></>}
+          nonce {acc?.nonce ?? "…"} · height {acc?.tip.height ?? "…"}
+          {acc?.pool_tx && <> · pending: <span className="mono">{short(acc.pool_tx)}</span></>}
         </div>
-        <p><button className="secondary" onClick={faucet}>Recevoir du faucet devnet</button> <span className="note">{faucetMsg}</span></p>
+        <p><button className="secondary" onClick={faucet}>Get funds from the devnet faucet</button> <span className="note">{faucetMsg}</span></p>
       </section>
       <div className="grid2">
         <Send net={net} address={address} signer={signer} acc={acc} tip={tip} onSent={(s) => setSent((l) => [s, ...l])} />
         <section className="card">
-          <h2>Suivi des envois</h2>
-          {sent.length === 0 ? <p className="note">Rien envoyé depuis le déverrouillage.</p> : (
+          <h2>Sent transactions</h2>
+          {sent.length === 0 ? <p className="note">Nothing sent since unlocking.</p> : (
             <table><tbody>{sent.map((s) => (
               <tr key={s.hash}>
                 <td><a className="mono" href={`${EXPLORER_URL}/tx/${s.hash}`} target="_blank" rel="noreferrer">{short(s.hash)}</a></td>
@@ -265,21 +265,21 @@ function Account({ net, address, signer }: { net: NetworkInfo; address: Hex; sig
               </tr>
             ))}</tbody></table>
           )}
-          <p className="note">Une transaction incluse peut être retirée par un reorg ; elle est considérée sûre à partir de {SAFE_DEPTH} blocs de profondeur.</p>
+          <p className="note">An included transaction can be taken out by a reorg; it counts as settled from {SAFE_DEPTH} blocks deep.</p>
         </section>
       </div>
       <section className="card">
-        <h2>Historique</h2>
-        {history === null ? <p className="error">Indexeur injoignable ({INDEXER_URL}) : l&apos;API du nœud ne donne pas d&apos;historique.</p>
-          : history.length === 0 ? <p className="note">Aucune transaction indexée pour ce compte.</p> : (
+        <h2>History</h2>
+        {history === null ? <p className="error">Indexer unreachable ({INDEXER_URL}): the node API has no account history.</p>
+          : history.length === 0 ? <p className="note">No indexed transaction for this account.</p> : (
           <table>
-            <thead><tr><th>Bloc</th><th>Transaction</th><th></th><th>Contrepartie</th><th className="num">Montant</th><th className="num">Frais</th></tr></thead>
+            <thead><tr><th>Block</th><th>Transaction</th><th></th><th>Counterparty</th><th className="num">Amount</th><th className="num">Fee</th></tr></thead>
             <tbody>{history.map((h) => (
               <tr key={`${h.hash}-${h.direction}`}>
                 <td><a href={`${EXPLORER_URL}/block/${h.height}`} target="_blank" rel="noreferrer">{h.height}</a></td>
                 <td><a className="mono" href={`${EXPLORER_URL}/tx/${h.hash}`} target="_blank" rel="noreferrer">{short(h.hash)}</a></td>
-                <td>{h.direction === "sent" ? <span className="pill warn">envoi</span> : <span className="pill ok">reçu</span>}</td>
-                <td className="mono">{h.direction === "sent" ? `${h.transfer_count} destinataire(s)` : short(h.counterparty)}</td>
+                <td>{h.direction === "sent" ? <span className="pill warn">sent</span> : <span className="pill ok">received</span>}</td>
+                <td className="mono">{h.direction === "sent" ? `${h.transfer_count} recipient(s)` : short(h.counterparty)}</td>
                 <td className="num">{h.direction === "sent" ? "−" : "+"}{fmt(h.amount)}</td>
                 <td className="num">{h.fee_burned === null || h.fee_burned === undefined ? "" : fmt(BigInt(h.fee_burned) + BigInt(h.fee_priority))}</td>
               </tr>
@@ -288,19 +288,19 @@ function Account({ net, address, signer }: { net: NetworkInfo; address: Hex; sig
         )}
       </section>
       <div className="grid2">
-        <section className="card"><h2>Transferts retardés</h2><p className="note">Pas encore exécutés par le nœud : les transferts partent immédiatement.</p></section>
-        <section className="card"><h2>Gardien et watchtowers</h2><p className="note">Pas encore exécutés par le nœud. Compte à une clé (1-of-1).</p></section>
+        <section className="card"><h2>Delayed transfers</h2><p className="note">Not run by the node yet: transfers execute at once.</p></section>
+        <section className="card"><h2>Guardian and watchtowers</h2><p className="note">Not run by the node yet. Single-key account (1-of-1).</p></section>
       </div>
     </>
   );
 }
 
 function StatusPill({ s }: { s: Sent }) {
-  if (s.status === "included" && (s.depth ?? 0) >= SAFE_DEPTH) return <span className="pill ok">confirmé · bloc {s.height}</span>;
-  if (s.status === "included") return <span className="pill warn">inclus · profondeur {s.depth}/{SAFE_DEPTH}</span>;
-  if (s.status === "pool") return <span className="pill warn">dans le pool</span>;
-  if (s.status === "waiting") return <span className="pill warn">en attente</span>;
-  return <span className="pill bad">inconnu du nœud (reorg ou rejet)</span>;
+  if (s.status === "included" && (s.depth ?? 0) >= SAFE_DEPTH) return <span className="pill ok">settled · block {s.height}</span>;
+  if (s.status === "included") return <span className="pill warn">included · depth {s.depth}/{SAFE_DEPTH}</span>;
+  if (s.status === "pool") return <span className="pill warn">in the pool</span>;
+  if (s.status === "waiting") return <span className="pill warn">waiting</span>;
+  return <span className="pill bad">unknown to the node (reorg or dropped)</span>;
 }
 
 function Send({ net, address, signer, acc, tip, onSent }: { net: NetworkInfo; address: Hex; signer: Signer; acc?: Account; tip?: Tip; onSent: (s: Sent) => void }) {
@@ -313,11 +313,11 @@ function Send({ net, address, signer, acc, tip, onSent }: { net: NetworkInfo; ad
 
   const request = () => {
     const recipient = to.trim().toLowerCase();
-    if (!isHash(recipient)) throw new Error("adresse : 0x et 64 chiffres hexadécimaux");
-    if (recipient === address) throw new Error("c'est votre propre adresse");
-    if (!/^[1-9]\d*$/.test(amount.trim())) throw new Error("montant : un entier positif en unités de base");
-    if (!/^\d+$/.test(priority.trim())) throw new Error("priorité : un entier");
-    if (!acc || !tip) throw new Error("compte pas encore lu");
+    if (!isHash(recipient)) throw new Error("address: 0x and 64 hex digits");
+    if (recipient === address) throw new Error("that is your own address");
+    if (!/^[1-9]\d*$/.test(amount.trim())) throw new Error("amount: a positive whole number of base units");
+    if (!/^\d+$/.test(priority.trim())) throw new Error("priority: a whole number");
+    if (!acc || !tip) throw new Error("account not read yet");
     const price = BigInt(tip.next_base_price) * 2n + BigInt(priority);
     return { recipient: recipient as Hex, req: { nonce: acc.nonce, price: String(price), priority: priority.trim(), transfers: [{ recipient, amount: amount.trim() }] } };
   };
@@ -345,27 +345,27 @@ function Send({ net, address, signer, acc, tip, onSent }: { net: NetworkInfo; ad
       setPv(undefined);
       setAmount("");
     } catch (e) {
-      setErr(e instanceof RpcError ? `refusé par le nœud : ${e.codeName ?? e.message}` : e instanceof Error ? e.message : String(e));
+      setErr(e instanceof RpcError ? `refused by the node: ${e.codeName ?? e.message}` : e instanceof Error ? e.message : String(e));
     }
     setBusy(false);
   };
 
   return (
     <section className="card">
-      <h2>Envoyer</h2>
-      <label>Destinataire<input value={to} onChange={(e) => { setTo(e.target.value); setPv(undefined); }} placeholder="0x…" spellCheck={false} /></label>
-      <label>Montant (unités de base)<input value={amount} onChange={(e) => { setAmount(e.target.value); setPv(undefined); }} inputMode="numeric" /></label>
-      <label>Priorité par unité de gas (au producteur)<input value={priority} onChange={(e) => { setPriority(e.target.value); setPv(undefined); }} inputMode="numeric" /></label>
-      {!pv ? <button onClick={doPreview} disabled={!acc}>Aperçu des frais</button> : (
+      <h2>Send</h2>
+      <label>Recipient<input value={to} onChange={(e) => { setTo(e.target.value); setPv(undefined); }} placeholder="0x…" spellCheck={false} /></label>
+      <label>Amount (base units)<input value={amount} onChange={(e) => { setAmount(e.target.value); setPv(undefined); }} inputMode="numeric" /></label>
+      <label>Priority per unit of gas (to the producer)<input value={priority} onChange={(e) => { setPriority(e.target.value); setPv(undefined); }} inputMode="numeric" /></label>
+      {!pv ? <button onClick={doPreview} disabled={!acc}>Preview fees</button> : (
         <>
           <dl className="kv">
             <dt>Gas</dt><dd>{fmt(String(pv.gas))}</dd>
-            <dt>Prix de base actuel</dt><dd>{fmt(tip?.next_base_price ?? "")}</dd>
-            <dt>Frais au prix de base</dt><dd>{pv.feeAtBasePrice ? fmt(pv.feeAtBasePrice) : "—"} <span className="note">dont brûlés {pv.burnedAtBasePrice ? fmt(pv.burnedAtBasePrice) : "—"}, au producteur {pv.tipAtBasePrice ? fmt(pv.tipAtBasePrice) : "—"}</span></dd>
-            <dt>Frais maximum</dt><dd>{fmt(pv.maxFee)}</dd>
-            <dt>Solde après</dt><dd>{pv.balanceAfter ? fmt(pv.balanceAfter) : <span className="error">solde insuffisant</span>}</dd>
+            <dt>Current base price</dt><dd>{fmt(tip?.next_base_price ?? "")}</dd>
+            <dt>Fee at the base price</dt><dd>{pv.feeAtBasePrice ? fmt(pv.feeAtBasePrice) : "—"} <span className="note">of which burned {pv.burnedAtBasePrice ? fmt(pv.burnedAtBasePrice) : "—"}, to the producer {pv.tipAtBasePrice ? fmt(pv.tipAtBasePrice) : "—"}</span></dd>
+            <dt>Maximum fee</dt><dd>{fmt(pv.maxFee)}</dd>
+            <dt>Balance after</dt><dd>{pv.balanceAfter ? fmt(pv.balanceAfter) : <span className="error">insufficient balance</span>}</dd>
           </dl>
-          <p><button onClick={send} disabled={busy || !pv.balanceAfter}>{busy ? "Signature (≈ ¼ s)…" : "Signer et envoyer"}</button> <button className="secondary" onClick={() => setPv(undefined)}>Modifier</button></p>
+          <p><button onClick={send} disabled={busy || !pv.balanceAfter}>{busy ? "Signing (≈ ¼ s)…" : "Sign and send"}</button> <button className="secondary" onClick={() => setPv(undefined)}>Edit</button></p>
         </>
       )}
       {err && <p className="error">{err}</p>}
