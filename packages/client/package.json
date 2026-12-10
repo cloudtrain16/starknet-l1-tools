@@ -1,0 +1,10 @@
+{
+  "name": "@zkorp/spq-client",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "Typed client for the Starknet L1 node JSON-RPC API (POST /v0).",
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": { "test": "node --test \"src/**/*.test.ts\"" }
+}
