@@ -42,11 +42,12 @@ createServer((req, res) => {
   else if (route === "account" && id) body = q.account(db, id.toLowerCase(), limitOf(url, 50), beforeOf(url));
   else if (route === "reorgs") body = q.reorgs(db, limitOf(url));
   else if (route === "search") body = q.search(db, url.searchParams.get("q") ?? "");
-  res.writeHead(body === undefined ? 404 : 200, {
+  // null (nothing found) and an unknown route are both 404, so a client never mistakes the error body for data.
+  res.writeHead(body == null ? 404 : 200, {
     "content-type": "application/json",
     "access-control-allow-origin": "*",
   });
-  res.end(JSON.stringify(body ?? { error: "not found" }));
+  res.end(JSON.stringify(body ?? null));
 }).listen(PORT, () => console.log(`indexer: ${RPC_URL} -> ${DB_PATH}, API on http://127.0.0.1:${PORT}/api`));
 
 loop();
