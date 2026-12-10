@@ -7,8 +7,8 @@
   "type": "module",
   "scripts": {
     "signer": "node -e \"const fs=require('fs');fs.mkdirSync('public',{recursive:true});fs.copyFileSync(require.resolve('@zkorp/spq-wallet-core/signer.wasm'),'public/signer.wasm')\"",
-    "dev": "npm run signer && next dev -p 3001",
-    "build": "npm run signer && next build",
+    "dev": "npm run signer && next dev --webpack -p 3001",
+    "build": "npm run signer && next build --webpack",
     "start": "next start -p 3001",
     "typecheck": "tsc --noEmit"
   },
